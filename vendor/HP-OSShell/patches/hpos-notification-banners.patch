@@ -312,13 +312,13 @@
          return String(name ?? "").toLowerCase().replace(/[^a-z0-9]/g, "")
      }
  
-+    // BlueBubbles belongs in history and app badges, without a desktop banner.
++    // Route BlueBubbles through standard notification banners, history, and dock badges.
 +    function _panelOnly(notification): bool {
-+        if (Config.options?.panelFamily !== "hpos") return false
-+        const key = root._normalizeAppKey(notification?.appName || notification?.appIcon)
-+        return key === "bluebubbles" || key === "appbluebubblesbluebubbles" || key === "combluebubblesbluebubbles"
++        void notification
++        return false
 +    }
 +
++    // Keep _panelOnly available for future per-app quiet policies.
      function _notificationBlocked(notification): bool {
          const blocked = Config.options?.notifications?.blockedApps ?? []
          if (!blocked || blocked.length === 0)

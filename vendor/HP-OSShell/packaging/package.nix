@@ -12,18 +12,10 @@ let
     url = "https://raw.githubusercontent.com/zeankundev/HMOSLarp/9e3d184c31f2c5c25419e130eae9eabd4e5950f0/icons/misc/celia.png";
     sha256 = "d28216bcdec5d13deaff5202df876f9d0080e77d9ada2bde6b3f4c68518968d2";
   };
-  wallpaperJpeg = pkgs.fetchurl {
-    url = "https://file.moyubuluo.com/d/file/2025-08-29/d0fcb1ec3ec6e5ae87415278e17fbcd3.jpg";
-    sha256 = "9de8e566d7f85ba121d620530bb47a3f230f5702ec20e4873f526c7c5a94deda";
-  };
-  wallpaper = pkgs.runCommand "hp-os-reference-wallpaper.png" {
-    nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pillow ])) ];
-  } ''
-    python3 -c 'from PIL import Image; import os; Image.open("${wallpaperJpeg}").save(os.environ["out"], "PNG")'
-  '';
+  wallpaper = ./hpos-wallpaper.png;
   shell = upstream.overrideAttrs (old: {
     pname = "hp-os-runtime";
-    patches = (old.patches or []) ++ [ ../patches/inir-hpos.patch ../patches/hpos-style.patch ../patches/hpos-wallpaper-startup.patch ../patches/hpos-desktop-labels.patch ../patches/hpos-portable-icons.patch ../patches/hpos-notification-banners.patch ../patches/hpos-unified-search.patch ../patches/hpos-pulse-cpu.patch ../patches/hpos-media-key-osd.patch ../patches/hpos-centered-osd.patch ../patches/hpos-pam-service.patch ../patches/hpos-main-volume.patch ];
+    patches = (old.patches or []) ++ [ ../patches/inir-hpos.patch ../patches/hpos-style.patch ../patches/hpos-wallpaper-startup.patch ../patches/hpos-desktop-labels.patch ../patches/hpos-portable-icons.patch ../patches/hpos-notification-banners.patch ../patches/hpos-hide-bluebubbles-tray.patch ../patches/hpos-unified-search.patch ../patches/hpos-pulse-cpu.patch ../patches/hpos-media-key-osd.patch ../patches/hpos-centered-osd.patch ../patches/hpos-pam-service.patch ../patches/hpos-main-volume.patch ];
     postPatch = (old.postPatch or "") + ''
       cp -r ${../overlay}/. .
       chmod -R u+w assets

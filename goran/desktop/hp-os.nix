@@ -137,6 +137,7 @@ in {
     '';
     home.activation.hpOsDesktopControls = lib.hm.dag.entryAfter [ "linkGeneration" "hposNiriBindings" ] ''
       run ${pkgs.python3}/bin/python3 ${./hp-os-battery.py} "$HOME/.config/hp-os/config.json"
+      run ${pkgs.python3}/bin/python3 ${./hp-os-wallpaper-upgrade.py} "$HOME/.config/hp-os/config.json"
     '';
     home.packages = [ fonts launcher ];
     # Keep launcher discovery current during a preserved session whose
