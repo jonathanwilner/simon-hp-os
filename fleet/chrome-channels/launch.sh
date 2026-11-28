@@ -15,5 +15,12 @@ for argument in "$@"; do
 
 done
 unset GOOGLE_CHROME_PROFILE_DIR CHROME_USER_DATA_DIR CHROME_REMOTE_DEBUGGING_PORT GOOGLE_CHROME_REMOTE_DEBUGGING_PORT GOOGLE_CHROME_REMOTE_DEBUG GOOGLE_CHROME_REMOTE_DEBUG_PORT REMOTE_DEBUGGING_PORT
+# HP-OS launches apps from Quickshell's private D-Bus bus, where
+# org.freedesktop.secrets times out for 25s because gnome-keyring-daemon
+# already owns it on the user systemd bus. Route Chrome channels to the user bus.
+user_bus="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus"
+if [ -S "$user_bus" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$user_bus"
+fi
 profile="${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome-$channel"
 exec "$browser" "--user-data-dir=$profile" "$@"

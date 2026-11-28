@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -37,6 +38,31 @@ class ChannelIsolation(unittest.TestCase):
         data = json.loads(result.stdout)
         self.assertTrue(data["args"][0].endswith("/config/google-chrome-dev"))
         self.assertEqual(data["args"][1], "--")
+
+    def test_private_dbus_is_routed_to_user_bus_socket(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime_dir = Path(directory) / "runtime"
+            runtime_dir.mkdir()
+            sock_path = runtime_dir / "bus"
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                srv.bind(str(sock_path))
+                fake = Path(directory) / "browser"
+                fake.write_text('#!/usr/bin/env python3\nimport json,os\nprint(json.dumps({"dbus":os.getenv("DBUS_SESSION_BUS_ADDRESS")}))\n')
+                fake.chmod(0o755)
+                env = dict(
+                    os.environ,
+                    HOME=directory,
+                    XDG_CONFIG_HOME=directory + "/config",
+                    XDG_RUNTIME_DIR=str(runtime_dir),
+                    DBUS_SESSION_BUS_ADDRESS="unix:path=/tmp/dbus-private-hpos",
+                )
+                result = subprocess.run(["bash", str(ROOT / "launch.sh"), "beta", str(fake)], env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                data = json.loads(result.stdout)
+                self.assertEqual(data["dbus"], f"unix:path={sock_path}")
+            finally:
+                srv.close()
 
     def test_manifest_covers_native_fleet_architectures(self):
         manifest = json.loads((ROOT / "sources.json").read_text())
