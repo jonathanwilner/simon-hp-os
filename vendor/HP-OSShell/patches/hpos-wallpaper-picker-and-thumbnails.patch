@@ -1,0 +1,96 @@
+--- a/modules/settings/BackgroundConfig.qml
++++ b/modules/settings/BackgroundConfig.qml
+@@ -14,7 +14,7 @@ ContentPage {
+     settingsPageIndex: 3
+     settingsPageName: Translation.tr("Background")
+ 
+-    property bool isIiActive: (Config.options?.panelFamily ?? "ii") === "ii"
++    property bool isIiActive: ["ii", "iris", "hpos"].includes(Config.options?.panelFamily ?? "ii")
+     property bool isWaffleActive: Config.options?.panelFamily === "waffle"
+     property string activeSection: "source"
+     readonly property bool screensTaskActive: root.isIiActive && root.activeSection === "screens"
+--- a/modules/iris/ShellIrisPanelsImpl.qml
++++ b/modules/iris/ShellIrisPanelsImpl.qml
+@@ -220,6 +220,14 @@ Scope {
+         component: IrisLockRehearsal {}
+     }
+ 
++    OnDemandPanelLoader {
++        identifier: "irisWallpaperSelector"
++        open: GlobalStates.wallpaperSelectorOpen
++        requireEnabledPanel: false
++        closeGraceMs: 250
++        source: "../wallpaperSelector/WallpaperSelector.qml"
++    }
++
+     OnDemandPanelLoader {
+         identifier: "irisWallpaperLauncher"
+         open: GlobalStates.wallpaperLauncherOpen
+--- a/scripts/thumbnails/generate-thumbnails-magick.sh
++++ b/scripts/thumbnails/generate-thumbnails-magick.sh
+@@ -57,7 +57,8 @@ urlencode() {
+ generate_thumbnail() {
+     local src="$1"
+     local abs_path
+-    abs_path="$(realpath "$src")"
++    # Keep logical paths for symlinked wallpaper stores (e.g. Home Manager) so MD5 matches ThumbnailImage.qml.
++    abs_path="$(realpath -s "$src")"
+     # Skip files with multiple frames (GIFs, videos, etc.)
+     case "${abs_path,,}" in
+         *.gif|*.mp4|*.webm|*.mkv|*.avi|*.mov)
+@@ -71,7 +72,9 @@ generate_thumbnail() {
+     local out="$CACHE_DIR/$hash.png"
+     mkdir -p "$CACHE_DIR"
+     if [ -f "$out" ]; then
++        printf 'FILE %s\n' "$abs_path"
+         return
+     fi
+-    magick "$abs_path" -resize "${THUMBNAIL_SIZE}x${THUMBNAIL_SIZE}" "$out"
++    magick "$abs_path[0]" -resize "${THUMBNAIL_SIZE}x${THUMBNAIL_SIZE}" "$out"
++    printf 'FILE %s\n' "$abs_path"
+ }
+ 
+ # Parse arguments
+@@ -119,10 +122,18 @@ case "$MODE" in
+             echo "Directory not found: $TARGET"
+             exit 2
+         fi
++        jobs_running=0
+         for f in "$TARGET"/*; do
+             [ -f "$f" ] || continue
+-            generate_thumbnail "$f"
++            generate_thumbnail "$f" &
++            jobs_running=$((jobs_running + 1))
++            if [ "$jobs_running" -ge 4 ]; then
++                wait -n || true
++                jobs_running=$((jobs_running - 1))
++            fi
+         done
++        wait
+         ;;
+     *)
+         usage
+--- a/services/Wallpapers.qml
++++ b/services/Wallpapers.qml
+@@ -501,7 +501,7 @@ Singleton {
+     readonly property list<string> extensions: ["jpg", "jpeg", "png", "webp", "avif", "bmp", "svg", "gif", "mp4", "webm", "mkv", "avi", "mov"]
+     property list<string> wallpapers: []
+     property int _wallpaperCacheIndex: 0
+-    readonly property bool thumbnailGenerationRunning: thumbgenProc.running
++    readonly property bool thumbnailGenerationRunning: thumbgenProc.running || thumbgenFallbackProc.running
+     property real thumbnailGenerationProgress: 0
+     property var _knownThumbnailOutputs: ({})
+ 
+@@ -1327,6 +1327,12 @@ Singleton {
+ 
+     Process {
+         id: thumbgenFallbackProc
++        stdout: SplitParser {
++            onRead: data => {
++                const match = data.match(/FILE (.+)/)
++                if (match) root.thumbnailGeneratedFile(match[1])
++            }
++        }
+         onExited: root.thumbnailGenerated(thumbgenProc.directory)
+     }
+ 

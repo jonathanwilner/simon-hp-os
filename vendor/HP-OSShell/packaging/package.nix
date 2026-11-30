@@ -15,7 +15,7 @@ let
   wallpaper = ./hpos-wallpaper.png;
   shell = upstream.overrideAttrs (old: {
     pname = "hp-os-runtime";
-    patches = (old.patches or []) ++ [ ../patches/inir-hpos.patch ../patches/hpos-style.patch ../patches/hpos-wallpaper-startup.patch ../patches/hpos-desktop-labels.patch ../patches/hpos-portable-icons.patch ../patches/hpos-notification-banners.patch ../patches/hpos-hide-bluebubbles-tray.patch ../patches/hpos-unified-search.patch ../patches/hpos-pulse-cpu.patch ../patches/hpos-media-key-osd.patch ../patches/hpos-centered-osd.patch ../patches/hpos-pam-service.patch ../patches/hpos-main-volume.patch ];
+    patches = (old.patches or []) ++ [ ../patches/inir-hpos.patch ../patches/hpos-style.patch ../patches/hpos-wallpaper-startup.patch ../patches/hpos-desktop-labels.patch ../patches/hpos-portable-icons.patch ../patches/hpos-notification-banners.patch ../patches/hpos-hide-bluebubbles-tray.patch ../patches/hpos-wallpaper-picker-and-thumbnails.patch ../patches/hpos-unified-search.patch ../patches/hpos-pulse-cpu.patch ../patches/hpos-media-key-osd.patch ../patches/hpos-centered-osd.patch ../patches/hpos-pam-service.patch ../patches/hpos-main-volume.patch ];
     postPatch = (old.postPatch or "") + ''
       cp -r ${../overlay}/. .
       chmod -R u+w assets
@@ -39,6 +39,10 @@ let
         modules/pill/Tray.qml; do
         grep -q "TrayService\." "$f" || { echo "Missing TrayService filter in $f" >&2; exit 1; }
       done
+      # Regression guard: keep wallpaper picker and symlink-safe thumbnails working in HP-OS.
+      grep -q '"hpos"' modules/settings/BackgroundConfig.qml
+      grep -q 'irisWallpaperSelector' modules/iris/ShellIrisPanelsImpl.qml
+      grep -q 'realpath -s' scripts/thumbnails/generate-thumbnails-magick.sh
     '';
   });
   touchBackend = pkgs.callPackage ../touch/backend/default.nix { };
