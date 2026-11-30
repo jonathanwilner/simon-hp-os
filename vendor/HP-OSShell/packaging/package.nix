@@ -24,6 +24,21 @@ let
       cp ${assistantArtwork} assets/larp/hp-os.png
       cp ${wallpaper} assets/hpos-wallpaper.png
       chmod -R u+w modules/hpos
+      # Regression guard: keep BlueBubbles hidden across all HP-OS tray surfaces.
+      grep -q "function isHiddenTrayItem" services/TrayService.qml
+      for f in \
+        modules/barM3/BarContent.qml \
+        modules/barM3/SysTray.qml \
+        modules/iris/bar/IrisBar.qml \
+        modules/iris/bar/IrisIsland.qml \
+        modules/iris/components/IrisBubbleFace.qml \
+        modules/iris/components/IrisTrayStrip.qml \
+        modules/iris/pieces/IrisPieces.qml \
+        modules/iris/stage/IrisCardContent.qml \
+        modules/iris/stage/IrisStage.qml \
+        modules/pill/Tray.qml; do
+        grep -q "TrayService\." "$f" || { echo "Missing TrayService filter in $f" >&2; exit 1; }
+      done
     '';
   });
   touchBackend = pkgs.callPackage ../touch/backend/default.nix { };
