@@ -43,6 +43,7 @@ let
       grep -q '"hpos"' modules/settings/BackgroundConfig.qml
       grep -q 'irisWallpaperSelector' modules/iris/ShellIrisPanelsImpl.qml
       grep -q 'realpath -s' scripts/thumbnails/generate-thumbnails-magick.sh
+      grep -q 'INIR_CACHE_DIR' scripts/thumbnails/generate-thumbnails-magick.sh
     '';
   });
   touchBackend = pkgs.callPackage ../touch/backend/default.nix { };
