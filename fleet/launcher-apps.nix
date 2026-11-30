@@ -75,5 +75,13 @@ in {
           "${config.xdg.configHome}/fuzzel/fuzzel.ini"
       fi
     '';
+    # Keep BlueBubbles pinned in the HP-OS dock, keep notifications enabled in
+    # the Iris bar, and disable close/minimize-to-tray across the fleet.
+    home.activation.hpOsFleetBlueBubblesDesktop = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      $DRY_RUN_CMD ${pkgs.python3}/bin/python3 ${./bluebubbles-desktop.py} \
+        ${lib.escapeShellArg config.home.homeDirectory} \
+        ${lib.escapeShellArg config.xdg.configHome} \
+        ${lib.escapeShellArg config.xdg.dataHome}
+    '';
   };
 }
