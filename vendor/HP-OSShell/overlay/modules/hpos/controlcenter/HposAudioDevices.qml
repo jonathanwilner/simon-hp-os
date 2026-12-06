@@ -103,7 +103,7 @@ ColumnLayout {
                         when: !slider.pressed
                         restoreMode: Binding.RestoreNone
                     }
-                    onMoved: if (device.modelData.audio) device.modelData.audio.volume = value
+                    onMoved: Audio.setNodeVolume(device.modelData, value)
                 }
                 IrisText {
                     text: Math.round((slider.pressed ? slider.value : device.volume) * 100) + "%"

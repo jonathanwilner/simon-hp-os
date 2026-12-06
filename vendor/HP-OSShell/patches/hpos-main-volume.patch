@@ -1,10 +1,9 @@
 --- a/services/Audio.qml
 +++ b/services/Audio.qml
-@@ -111,6 +111,90 @@
-     readonly property list<var> inputAppNodes: root.appNodes(false)
+@@ -112,6 +112,94 @@
      readonly property list<var> outputDevices: root.devices(true)
      readonly property list<var> inputDevices: root.devices(false)
-+
+ 
 +    // A streaming sink can temporarily take over the system default.
 +    // The saved speaker remains independent of routing and matches by node name.
 +    property string primarySpeakerName: ""
@@ -72,14 +71,18 @@
 +        return displays.length === 1 ? displays[0] : root.rawSink
 +    }
 +
-+    function setMainVolume(target: real): void {
-+        if (!root.mainVolumeSink?.audio) return
-+        if (root.mainVolumeSink === root.rawSink && !root.primarySpeakerName) {
++    function setNodeVolume(node: PwNode, target: real): void {
++        if (!node?.audio) return
++        if (node === root.sink || (!root.sink && node === root.rawSink)) {
 +            root.setSinkVolume(target)
-+        } else {
-+            root.lastUserChange = Date.now()
-+            root.mainVolumeSink.audio.volume = Math.max(0, Math.min(root.ceiling, target))
++            return
 +        }
++        root.lastUserChange = Date.now()
++        node.audio.volume = Math.max(0, Math.min(root.ceiling, target))
++    }
++
++    function setMainVolume(target: real): void {
++        root.setNodeVolume(root.mainVolumeSink, target)
 +    }
 +
 +    function toggleMainVolumeMute(): void {
@@ -88,10 +91,33 @@
 +            root.mainVolumeSink.audio.muted = !root.mainVolumeMuted
 +        }
 +    }
- 
++
      // Signals
      signal sinkProtectionTriggered(string reason);
-@@ -378,7 +462,7 @@
+     property real lastUserChange: 0
+@@ -211,7 +299,10 @@
+             if (wpctlSetSinkVolume.running || !root._sinkVolumePending)
+                 return
+             root._sinkVolumePending = false
+-            wpctlSetSinkVolume.command = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", String(root._queuedSinkVolume)]
++            const sinkTarget = (root.sink && root.sink !== root.rawSink && Number(root.sink.id ?? 0) > 0)
++                ? String(Number(root.sink.id))
++                : "@DEFAULT_AUDIO_SINK@"
++            wpctlSetSinkVolume.command = ["wpctl", "set-volume", sinkTarget, String(root._queuedSinkVolume)]
+             wpctlSetSinkVolume.running = true
+         }
+     }
+@@ -298,7 +389,8 @@
+         }
+ 
+         root._rampTarget = clamped;
+-        root._rampTimer.restart();
++        if (!root._rampTimer.running)
++            root._rampTimer.start();
+     }
+ 
+     // Ramp helper (prevents "Illegal increment" when user clicks far away on slider)
+@@ -378,7 +470,7 @@
  
      // Internals
      PwObjectTracker {
@@ -100,7 +126,7 @@
              .concat(root.outputAppNodes ?? [])
              .concat(root.inputAppNodes ?? [])
              .filter(node => node)
-@@ -489,15 +573,15 @@
+@@ -489,15 +581,15 @@
          target: "audio"
  
          function volumeUp(): void {

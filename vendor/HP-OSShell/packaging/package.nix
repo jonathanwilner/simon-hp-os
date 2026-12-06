@@ -44,6 +44,9 @@ let
       grep -q 'irisWallpaperSelector' modules/iris/ShellIrisPanelsImpl.qml
       grep -q 'realpath -s' scripts/thumbnails/generate-thumbnails-magick.sh
       grep -q 'INIR_CACHE_DIR' scripts/thumbnails/generate-thumbnails-magick.sh
+      # Regression guard: keep primary-speaker and Audio Devices sliders routed through setNodeVolume/setSinkVolume ramp.
+      grep -q 'function setNodeVolume' services/Audio.qml
+      grep -q 'Audio.setNodeVolume(device.modelData, value)' modules/hpos/controlcenter/HposAudioDevices.qml
     '';
   });
   touchBackend = pkgs.callPackage ../touch/backend/default.nix { };
