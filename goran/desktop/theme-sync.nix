@@ -59,14 +59,15 @@ pkgs.writeShellScript "dms-theme-sync" ''
 
     # Explicit sunrise/sunset requests win.  Otherwise DMS session state wins
     # so a manual light/dark choice is honored, with the canonical mode file as
-    # the startup fallback.  Persist the resolved choice before the fingerprint
-    # short-circuit so Emacs and other clients never start from stale state.
+    # the startup fallback.  DMS 2.2+ omits isLightMode from session.json when
+    # dark (its default), so treat a valid JSON object without isLightMode=true
+    # as dark.  Persist the resolved choice before the fingerprint short-circuit
+    # so Emacs and other clients never start from stale state.
     mode="''${DMS_THEME_MODE_OVERRIDE:-}"
     if [ "$mode" != "light" ] && [ "$mode" != "dark" ] && [ -s "$session_json" ]; then
-      is_light="$($JQ_BIN -r 'if .isLightMode == true then "true" elif .isLightMode == false then "false" else empty end' "$session_json" 2>/dev/null || true)"
-      case "$is_light" in
-        true) mode="light" ;;
-        false) mode="dark" ;;
+      session_mode="$($JQ_BIN -r 'if type == "object" then (if .isLightMode == true then "light" else "dark" end) else empty end' "$session_json" 2>/dev/null || true)"
+      case "$session_mode" in
+        light|dark) mode="$session_mode" ;;
       esac
     fi
     if [ "$mode" != "light" ] && [ "$mode" != "dark" ] && [ -s "$mode_file" ]; then
@@ -97,7 +98,7 @@ pkgs.writeShellScript "dms-theme-sync" ''
     # concurrent atomic replacement cannot mix two palette generations.
     palette_ready=0
     for _ in $(seq 1 20); do
-      session_mode="$($JQ_BIN -r 'if .isLightMode == true then "light" elif .isLightMode == false then "dark" else empty end' "$session_json" 2>/dev/null || true)"
+      session_mode="$($JQ_BIN -r 'if type == "object" then (if .isLightMode == true then "light" else "dark" end) else empty end' "$session_json" 2>/dev/null || true)"
       if [ "$session_mode" = "$mode" ] && \
          $JQ_BIN -e '.colors.light.surface != .colors.dark.surface' "$colors_json" >/dev/null 2>&1; then
         palette_ready=1
