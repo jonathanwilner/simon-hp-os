@@ -4,10 +4,6 @@ let
   hpPkgs = hp-os.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system};
   originalQs = hpPkgs.quickshell;
   originalShell = hp-os.packages.${pkgs.stdenv.hostPlatform.system}.default;
-  globalTouchNiri = originalShell.niri.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./niri-long-press.patch ];
-  });
-  globalTouchSupport = originalShell.touchSupport.override { niri = globalTouchNiri; };
   # Only this Quickshell uses Ubuntu PAM. Its Qt and children retain Nix libraries.
   nativeQs = pkgs.runCommand originalQs.name {
     nativeBuildInputs = [ pkgs.patchelf pkgs.python3 ];
@@ -38,17 +34,9 @@ PYWRAP
     exec ${nativeQs}/bin/qs "$@"
   '';
   nativeShell = originalShell.overrideAttrs (old: {
-    passthru = old.passthru // { niri = globalTouchNiri; touchSupport = globalTouchSupport; };
     postFixup = (old.postFixup or "") + ''
       ${pkgs.python3}/bin/python3 ${./hp-os-battery.py} "$out/share/hp-os/packaging/default-config.json"
       ${pkgs.python3}/bin/python3 ${./cosmic-files-default.py} "$out/share/hp-os/packaging/default-config.json"
-      for touchTool in touch-support hp-os-keyboard; do
-        ln -sfn ${globalTouchSupport}/bin/$touchTool "$out/bin/$touchTool"
-      done
-      substituteInPlace "$out/bin/hp-os" \
-        --replace-fail '${originalShell.touchSupport}' '${globalTouchSupport}'
-      substituteInPlace "$out/bin/hp-os" "$out/bin/hp-os-toggle-floating-all" \
-        --replace-fail '${originalShell.niri}' '${globalTouchNiri}'
       substituteInPlace "$out/bin/.hp-os-wrapped" \
         --replace-fail 'exec qs -n -p "$runtime" "$@"' \
         'exec ${nativePamRun} -n -p "$runtime" "$@"'
@@ -108,7 +96,7 @@ PYWRAP
     exec ${shell}/bin/hp-os session "$@"
   '';
 in {
-  imports = [ ./upscayl/home.nix ./wallpapers/home.nix hp-os.homeManagerModules.default ./hp-os-appearance-schedule.nix ];
+  imports = [ ./upscayl/home.nix ./wallpapers/home.nix hp-os.homeManagerModules.default ./hp-os-appearance-schedule.nix ../../fleet/notifications-bridge/home.nix ];
   options.programs.goran-hp-os.enable = lib.mkEnableOption "the additional HP-OS login session";
   config = lib.mkIf cfg.enable {
     programs.hp-os = {

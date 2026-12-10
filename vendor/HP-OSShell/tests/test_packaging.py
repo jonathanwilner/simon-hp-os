@@ -123,10 +123,12 @@ class RunnerIsolationTests(unittest.TestCase):
                        HP_OS_PACKAGING=str(ROOT / "packaging"), HP_OS_RUNTIME=str(runtime),
                        INIR_CONFIG_DIR=str(base / "config"), INIR_STATE_DIR=str(base / "state"),
                        INIR_CACHE_DIR=str(base / "cache"), HP_OS_OWNED_SESSION="1", DISPLAY=":test")
+            for optional_var in ("XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "BROWSER"):
+                env.pop(optional_var, None)
             subprocess.run(["bash", str(ROOT / "packaging/hp-os"), "run"], env=env, check=True)
             self.assertEqual((base / "theme").read_text(), env.get("QS_ICON_THEME") or "HP-OS")
             lines = log.read_text().splitlines()
-            self.assertEqual(lines[0], "dbus-update-activation-environment <WAYLAND_DISPLAY> <XDG_CURRENT_DESKTOP> <XDG_SESSION_DESKTOP> <XDG_SESSION_TYPE> <XDG_RUNTIME_DIR> <NIRI_SOCKET> <DISPLAY>")
+            self.assertEqual(lines[0], "dbus-update-activation-environment <WAYLAND_DISPLAY> <XDG_CURRENT_DESKTOP> <XDG_SESSION_DESKTOP> <XDG_SESSION_TYPE> <XDG_RUNTIME_DIR> <NIRI_SOCKET> <PATH> <DISPLAY>")
             self.assertTrue(lines[-1].startswith("qs "))
             self.assertNotIn("--systemd", log.read_text())
             log.write_text("")

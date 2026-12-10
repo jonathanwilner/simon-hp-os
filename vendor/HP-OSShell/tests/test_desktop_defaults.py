@@ -99,6 +99,14 @@ class DesktopDefaults(unittest.TestCase):
         self.assertEqual(defaults.defaults_for_installed_apps({'firefox': {}, 'kitty': {}}), [])
         self.assertEqual(defaults.defaults_for_installed_apps({'thunar': {}, 'org.gnome.Loupe': {}}),
                          ['thunar', 'org.gnome.Loupe'])
+        self.assertEqual(
+            defaults.defaults_for_installed_apps({
+                'com.system76.CosmicFiles': {},
+                'org.kde.dolphin': {},
+                'hp-os-settings': {},
+            }),
+            ['com.system76.CosmicFiles', 'hp-os-settings'],
+        )
 
     def test_bad_seed_marker_does_not_authorize_pin_replacement(self):
         self.legacy_seed(['firefox'])

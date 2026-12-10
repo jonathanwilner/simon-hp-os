@@ -19,6 +19,11 @@ def is_legacy_lowres(wallpaper_path: str) -> bool:
         return True
     if name.startswith("home_wallpaper_") and name.endswith(".jpg"):
         return True
+    if name == "hpos-wallpaper.png" and (
+        wallpaper_path.startswith("/nix/store/")
+        or wallpaper_path.endswith("/assets/hpos-wallpaper.png")
+    ):
+        return True
     return False
 
 

@@ -68,7 +68,7 @@ def installed_apps():
 
 def defaults_for_installed_apps(apps):
     groups = [
-        ['org.kde.dolphin', 'org.gnome.Nautilus', 'thunar', 'pcmanfm'],
+        ['com.system76.CosmicFiles', 'org.kde.dolphin', 'org.gnome.Nautilus', 'thunar', 'pcmanfm'],
         ['hp-os-trash'],
         ['org.kde.gwenview', 'org.gnome.Loupe', 'org.gnome.eog'],
         ['hp-os-settings'],

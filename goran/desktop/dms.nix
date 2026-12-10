@@ -18,6 +18,16 @@ let
     audioScrollMode = "nothing";
     audioVisualizerEnabled = false;
     soundsEnabled = false;
+    showDock = false;
+    dockConfigs = [
+      {
+        id = "dock";
+        name = "Dock";
+        enabled = false;
+        position = 1;
+        mode = "compact";
+      }
+    ];
   };
   settingsSeed = pkgs.writeText "goran-dms-initial-settings.json" initialSettings;
 in {
@@ -41,7 +51,15 @@ in {
     enableDynamicTheming = true;
     enableCalendarEvents = true;
     enableClipboardPaste = true;
-    plugins.tailscale.enable = true;
+    plugins.tailscale = {
+      enable = true;
+      src = lib.mkDefault (dms-plugin-registry.packages.${system}.tailscale or (pkgs.fetchFromGitHub {
+        owner = "cglavin50";
+        repo = "dms-tailscale";
+        rev = "f035c3a0923e5872f912fc9bd4cc0c7f161fbe2a";
+        hash = "sha256-cXuljANI8aO5cb7xwIs/ttucJD/y9s9PXuUw7LS+BGI=";
+      }));
+    };
     plugins.warpToggle = {
       enable = true;
       # DMS runs without a terminal; use the same explicit ToS acceptance as
@@ -61,6 +79,10 @@ in {
   xdg.configFile."DankMaterialShell/plugins/wallhavenCarousel".source =
     pkgs.callPackage ./wallhaven-carousel/package.nix { };
   xdg.configFile."DankMaterialShell/plugins/niriHdr".source = ./dms-hdr;
+  xdg.configFile."dms/themes/plan9-acme.json".source = ./plan9-acme.json;
+  xdg.configFile."dms/plugins/wallhavenCarousel".source =
+    pkgs.callPackage ./wallhaven-carousel/package.nix { };
+  xdg.configFile."dms/plugins/niriHdr".source = ./dms-hdr;
 
   xdg.desktopEntries.wallhaven-search = {
     name = "Search Wallhaven Wallpapers";
@@ -130,6 +152,8 @@ in {
         | if any(.controlCenterWidgets[]?; .id == "plugin_niriHdr") then .
           else .controlCenterWidgets += [{id: "plugin_niriHdr", enabled: true, width: 50}]
           end
+        | .showDock = false
+        | .dockConfigs = [{id: "dock", name: "Dock", enabled: false, position: 1, mode: "compact"}]
         | .barConfigs |= map(
           reduce ["tailscale", "warpToggle"][] as $id (.;
             if any((.leftWidgets + .centerWidgets + .rightWidgets)[]?;
@@ -141,6 +165,11 @@ in {
       mv "$settings.tmp" "$settings"
     fi
   '';
+
+  systemd.user.services.dms.Unit.ConditionEnvironment = [
+    "!XDG_SESSION_DESKTOP=hp-os"
+    "!XDG_CURRENT_DESKTOP=HP-OS:niri"
+  ];
 
   systemd.user.services.dms.Service.Environment = [
     "DEPTHSCAPE_ENGINE=${pkgs.callPackage ./depthscape/package.nix { }}/bin/depthscape-engine"

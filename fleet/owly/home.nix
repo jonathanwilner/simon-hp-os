@@ -78,35 +78,59 @@ in {
     };
     xdg.configFile."hp-os/omdrop".source = "${gui}/share/omdrop";
     xdg.configFile."DankMaterialShell/plugins/omdrop".source = "${gui}/share/omdrop";
+    xdg.configFile."dms/plugins/omdrop".source = "${gui}/share/omdrop";
     # Merge the native DMS control into mutable user settings without replacing
-    # their existing layout. HP-OS uses its own native control-center tile.
-    home.activation.omdropDmsControl = lib.hm.dag.entryAfter [ "writeBoundary" "linkGeneration" "goranDmsVpnWidgets" ] ''
+    # their existing layout or clobbering first-login DMS seeds on new hosts.
+    # HP-OS uses its own native control-center tile.
+    home.activation.omdropDmsControl = lib.hm.dag.entryAfter [
+      "writeBoundary"
+      "linkGeneration"
+      "dmsSettingsInit"
+      "goranDmsSettingsInit"
+      "goranDmsVpnWidgets"
+      "hpOsFleetAppearanceDefaults"
+    ] ''
       if [ -z "''${DRY_RUN_CMD:-}" ]; then
-        directory="${config.xdg.configHome}/DankMaterialShell"
-        ${pkgs.coreutils}/bin/mkdir -p "$directory"
-        plugins="$directory/plugin_settings.json"
-        settings="$directory/settings.json"
-        if [ ! -e "$plugins" ]; then printf '{}\n' > "$plugins"; fi
-        ${pkgs.jq}/bin/jq '.omdrop = ((.omdrop // {}) + {enabled: true})' "$plugins" > "$plugins.omdrop-tmp"
-        ${pkgs.coreutils}/bin/mv "$plugins.omdrop-tmp" "$plugins"
-        if [ ! -e "$settings" ]; then printf '{}\n' > "$settings"; fi
-        if [ -e "$settings" ]; then
-          ${pkgs.jq}/bin/jq '
-            .controlCenterWidgets = (.controlCenterWidgets // [
-              {id: "volumeSlider", enabled: true, width: 50},
-              {id: "brightnessSlider", enabled: true, width: 50},
-              {id: "wifi", enabled: true, width: 50},
-              {id: "bluetooth", enabled: true, width: 50},
-              {id: "audioOutput", enabled: true, width: 50},
-              {id: "audioInput", enabled: true, width: 50},
-              {id: "nightMode", enabled: true, width: 50},
-              {id: "darkMode", enabled: true, width: 50}])
-            | if any(.controlCenterWidgets[]?; .id == "plugin_omdrop") then
-                .controlCenterWidgets |= map(if .id == "plugin_omdrop" then .enabled = true else . end)
-              else .controlCenterWidgets += [{id: "plugin_omdrop", enabled: true, width: 50}] end
-          ' "$settings" > "$settings.omdrop-tmp"
-          ${pkgs.coreutils}/bin/mv "$settings.omdrop-tmp" "$settings"
-        fi
+        for directory in "${config.xdg.configHome}/DankMaterialShell" "${config.xdg.configHome}/dms"; do
+          plugins="$directory/plugin_settings.json"
+          settings="$directory/settings.json"
+          if [ -e "$plugins" ] || [ -e "$settings" ]; then
+            ${pkgs.coreutils}/bin/mkdir -p "$directory"
+            if [ ! -e "$plugins" ]; then
+              printf '{}\n' > "$plugins"
+            fi
+            ${pkgs.jq}/bin/jq '.omdrop = ((.omdrop // {}) + {enabled: true})' "$plugins" > "$plugins.omdrop-tmp"
+            ${pkgs.coreutils}/bin/mv "$plugins.omdrop-tmp" "$plugins"
+          fi
+          if [ -e "$settings" ]; then
+            ${pkgs.jq}/bin/jq '
+              if (.controlCenterWidgets | type) == "array" then
+                if any(.controlCenterWidgets[]?; .id == "plugin_omdrop") then
+                  .controlCenterWidgets |= map(
+                    if .id == "plugin_omdrop" then
+                      .enabled = true | if has("w") or has("width") then . else . + {w: 8, h: 1} end
+                    else . end
+                  )
+                else
+                  .controlCenterWidgets += [{id: "plugin_omdrop", enabled: true, w: 8, h: 1}]
+                end
+              else
+                .controlCenterWidgets = [
+                  {id: "volumeSlider", enabled: true, w: 8, h: 1},
+                  {id: "brightnessSlider", enabled: true, w: 8, h: 1},
+                  {id: "wifi", enabled: true, w: 4, h: 1},
+                  {id: "bluetooth", enabled: true, w: 4, h: 1},
+                  {id: "audioOutput", enabled: true, w: 4, h: 1},
+                  {id: "audioInput", enabled: true, w: 4, h: 1},
+                  {id: "nightMode", enabled: true, w: 4, h: 1},
+                  {id: "darkMode", enabled: true, w: 4, h: 1},
+                  {id: "plugin_omdrop", enabled: true, w: 8, h: 1}
+                ]
+              end
+            ' "$settings" > "$settings.omdrop-tmp"
+            ${pkgs.coreutils}/bin/mv "$settings.omdrop-tmp" "$settings"
+          fi
+        done
       fi
     '';
     xdg.desktopEntries.owly-setup = {

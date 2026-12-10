@@ -80,7 +80,7 @@ let
         patch -p1 --fuzz=0 < "$patch"
       done
     '';
-    patches = (old.patches or []) ++ [ ../patches/niri-keyboard-touch-ownership.patch ];
+    patches = (old.patches or []) ++ [ ../patches/niri-keyboard-touch-ownership.patch ../patches/niri-long-press.patch ];
   });
   # Keep the dynamic Users KCM and its QML imports on the same Qt/KDE version.
   # The shell and the host desktop can use different Nixpkgs revisions.
@@ -165,6 +165,6 @@ in pkgs.stdenvNoCC.mkDerivation {
     substitute hp-os.desktop "$out/share/wayland-sessions/hp-os.desktop" \
       --replace-fail '@exec@' "$out/bin/hp-os"
   '';
-  passthru = { inherit shell niri niriStock touchSupport touchBackend; providedSessions = [ "hp-os" ]; };
+  passthru = { inherit shell niri niriStock touchSupport touchBackend; hasTouchLongPress = touchGestures; providedSessions = [ "hp-os" ]; };
   meta = { description = "HP-OS mobile-inspired desktop session"; license = lib.licenses.gpl3Only; platforms = lib.platforms.linux; mainProgram = "hp-os"; };
 }

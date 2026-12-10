@@ -8,8 +8,8 @@
     hp-os.url = "path:./vendor/HP-OSShell";
     codex-fleet = { url = "path:./vendor/codex-fleet"; inputs.nixpkgs.follows = "nixpkgs"; };
     ghostty-upstream.url = "github:ghostty-org/ghostty/ce787fc18a7782e81585beb63f0d905ccaf69284";
-    dank-material-shell = { url = "github:duxlabs-dev/dux-shell/64b3df7e5268c55191510598afe5486ccc3b3716"; inputs.nixpkgs.follows = "nixpkgs"; };
-    dms-plugin-registry = { url = "github:AvengeMedia/dms-plugin-registry/bd0adca992b502178e70cc015f2a34f2b7031186"; inputs.nixpkgs.follows = "nixpkgs"; };
+    dank-material-shell = { url = "github:duxlabs-dev/dux-shell"; inputs.nixpkgs.follows = "debug-tools/nixpkgs"; };
+    dms-plugin-registry = { url = "github:AvengeMedia/dms-plugin-registry"; inputs.nixpkgs.follows = "nixpkgs"; };
     xwayland-satellite = { url = "github:Supreeeme/xwayland-satellite/8d135d3b2854b30fd01ea6cd6c27e523dd50a839"; inputs.nixpkgs.follows = "nixpkgs"; };
   };
   outputs = { self, debug-tools, owly, nixpkgs, home-manager, hp-os, codex-fleet, ghostty-upstream, dank-material-shell, dms-plugin-registry, xwayland-satellite, ... }:
@@ -63,6 +63,18 @@
           '';
         }));
       };
+      packages.x86_64-linux.dms-plugin-tailscale = nixpkgs.legacyPackages.x86_64-linux.fetchFromGitHub {
+        owner = "cglavin50";
+        repo = "dms-tailscale";
+        rev = "f035c3a0923e5872f912fc9bd4cc0c7f161fbe2a";
+        hash = "sha256-cXuljANI8aO5cb7xwIs/ttucJD/y9s9PXuUw7LS+BGI=";
+      };
+      packages.aarch64-linux.dms-plugin-tailscale = nixpkgs.legacyPackages.aarch64-linux.fetchFromGitHub {
+        owner = "cglavin50";
+        repo = "dms-tailscale";
+        rev = "f035c3a0923e5872f912fc9bd4cc0c7f161fbe2a";
+        hash = "sha256-cXuljANI8aO5cb7xwIs/ttucJD/y9s9PXuUw7LS+BGI=";
+      };
       packages.x86_64-linux.hp-os-ubuntu-branding = nixpkgs.legacyPackages.x86_64-linux.callPackage ./fleet/ubuntu-branding/package.nix {};
       packages.aarch64-linux.hp-os-ubuntu-branding = nixpkgs.legacyPackages.aarch64-linux.callPackage ./fleet/ubuntu-branding/package.nix {};
       packages.x86_64-linux.fleet-mosh = nixpkgs.legacyPackages.x86_64-linux.callPackage ./fleet/mosh/package.nix {};
@@ -95,7 +107,10 @@
           hpOs = hp-os.packages.${pkgs.stdenv.hostPlatform.system}.default;
         };
         _module.args.snapdragonHpOsFonts = pkgs.callPackage (hp-os + "/packaging/fonts") { };
-        _module.args.snapdragonDms = dank-material-shell.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
+        _module.args.snapdragonDms = let
+          dmsGo = dank-material-shell.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.go_1_27;
+          pkgsForDms = if pkgs.lib.versionAtLeast pkgs.go_1_27.version "1.27.3" then pkgs else pkgs.extend (_: _: { go_1_27 = dmsGo; });
+        in (dank-material-shell.lib.mkDmsShell pkgsForDms).overrideAttrs (old: {
           postFixup = (old.postFixup or "") + ''
             ${pkgs.python3}/bin/python3 ${self.lib.dmsAudioControlsPatch} "$out/share/quickshell/dms"
           '';

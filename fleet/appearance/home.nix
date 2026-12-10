@@ -62,14 +62,18 @@ in {
     };
     xdg.configFile = {
       "DankMaterialShell/themes/hp-os.json".source = "${theme}/share/hp-os-dms-theme/themes/hp-os.json";
+      "dms/themes/hp-os.json".source = "${theme}/share/hp-os-dms-theme/themes/hp-os.json";
       "hp-os-theme/tokens.json".source = "${theme}/share/hp-os-dms-theme/tokens/hp-os.json";
       "ghostty/themes/hp-os-light".source = ../../goran/desktop/terminal-themes/hp-os-light;
       "ghostty/themes/hp-os-dark".source = ../../goran/desktop/terminal-themes/hp-os-dark;
       "alacritty/themes/hp-os-light.toml".source = ../../goran/desktop/terminal-themes/hp-os-light.toml;
       "alacritty/themes/hp-os-dark.toml".source = ../../goran/desktop/terminal-themes/hp-os-dark.toml;
-    } // lib.optionalAttrs cfg.wallhaven.enable {
-      "DankMaterialShell/plugins/wallhavenCarousel".source = pkgs.callPackage ../../goran/desktop/wallhaven-carousel/package.nix { };
-    };
+    } // lib.optionalAttrs cfg.wallhaven.enable (let
+      wallhavenPkg = pkgs.callPackage ../../goran/desktop/wallhaven-carousel/package.nix { };
+    in {
+      "DankMaterialShell/plugins/wallhavenCarousel".source = wallhavenPkg;
+      "dms/plugins/wallhavenCarousel".source = wallhavenPkg;
+    });
     xdg.desktopEntries = lib.mkIf (cfg.wallhaven.enable && cfg.dmsPackage != null) {
       wallhaven-search = {
         name = "Search Wallhaven Wallpapers";

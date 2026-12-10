@@ -1,13 +1,18 @@
 # Use the consumer package set so Qt and runtime dependencies stay aligned.
 { pkgs, dank-material-shell, nativePam ? false, homeDirectory ? "/home/jonathan" }:
 let
+  dmsGo = dank-material-shell.inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.go_1_27;
+  pkgsForDms =
+    if pkgs.lib.versionAtLeast pkgs.go_1_27.version "1.27.3"
+    then pkgs
+    else pkgs.extend (_: _: { go_1_27 = dmsGo; });
   nativeBase = import ../../fleet/native-pam/package.nix {
     inherit pkgs homeDirectory;
-    package = (dank-material-shell.lib.buildDmsPkgs pkgs).dux-qt-base;
+    package = (dank-material-shell.lib.buildDmsPkgs pkgsForDms).dux-qt-base;
     directory = "lib";
     binary = "libdux-qt-base.so.0";
   };
-  base = dank-material-shell.lib.mkDmsShell pkgs;
+  base = dank-material-shell.lib.mkDmsShell pkgsForDms;
   dms = (if nativePam then base.override { duxQtBase = nativeBase; } else base).overrideAttrs (old: {
   patches = (old.patches or []) ++ [ ./dms-brightness/manager.patch ];
   postPatch = (old.postPatch or "") + ''
