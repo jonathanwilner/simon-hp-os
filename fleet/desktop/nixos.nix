@@ -6,6 +6,8 @@ in {
   options.programs.hp-os-fleet.desktop.enable = lib.mkEnableOption "shared HP-OS NixOS desktop integration";
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ pkgs.ripgrep pkgs.fd pkgs.tmux pkgs.python3 (pkgs.callPackage ../../pkgs/nom-dashboard.nix {}) ];
+    services.eternal-terminal.enable = lib.mkDefault true;
+    networking.firewall.allowedTCPPorts = [ 2022 ];
     services.printing.enable = lib.mkDefault true;
     programs.system-config-printer.enable = lib.mkDefault true;
     security.polkit.enable = lib.mkDefault true;

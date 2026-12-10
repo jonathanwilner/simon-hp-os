@@ -24,7 +24,7 @@ let
     '';
   };
 in {
-  home.packages = [ setup sunshine pkgs.tailscale pkgs.openssh pkgs.mosh pkgs.waypipe pkgs.moonlight-qt pkgs.freerdp ];
+  home.packages = [ setup sunshine pkgs.tailscale pkgs.openssh pkgs.mosh (lib.hiPrio pkgs.eternal-terminal) pkgs.waypipe pkgs.moonlight-qt pkgs.freerdp ];
   xdg.desktopEntries.hp-os-remote-access = {
     name = "Set Up Remote Access";
     comment = "Enable Sunshine, SSH, and an unenrolled Tailscale daemon";
