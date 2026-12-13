@@ -1,6 +1,8 @@
+diff --git a/modules/iris/components/IrisPulse.qml b/modules/iris/components/IrisPulse.qml
+index 7392db4..6e018e7 100644
 --- a/modules/iris/components/IrisPulse.qml
 +++ b/modules/iris/components/IrisPulse.qml
-@@ -17,7 +17,7 @@
+@@ -17,7 +17,7 @@ Item {
      property bool pulsing: true
      property int halfPeriod: 700
      // `visible` is effective visibility: a hidden mark (nothing recording, a Dock dot of a closed app) must not keep
@@ -9,7 +11,7 @@
      readonly property bool breathing: root.pulsing && root.visible && IrisStyle.motionEnabled
  
      LiveLayer {
-@@ -40,7 +40,14 @@
+@@ -40,7 +40,14 @@ Item {
                  return 0.675 + 0.325 * Math.cos(2 * Math.PI * (Date.now() % (2 * root.halfPeriod)) / (2 * root.halfPeriod))
              }
              opacity: 1

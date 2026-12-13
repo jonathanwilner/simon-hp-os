@@ -4,6 +4,7 @@ import Quickshell.Io
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.iris.state
 import qs.modules.hpos.design
 import qs.modules.hpos.settings
 import qs.modules.hpos.launcher
@@ -55,8 +56,8 @@ Item {
         function keyboard(): void { touchCommand.command = ["touch-support", "toggle"]; touchCommand.running = true }
         function touchSettings(): void { touchCommand.command = ["touch-support", "settings"]; touchCommand.running = true }
         function controlCenter(): void { GlobalStates.controlPanelOpen = !GlobalStates.controlPanelOpen }
-        function printing(): void { GlobalStates.irisControlPickerRequest = "printing"; GlobalStates.controlPanelOpen = true }
-        function sharing(): void { GlobalStates.irisControlPickerRequest = "omdrop"; GlobalStates.controlPanelOpen = true }
+        function printing(): void { IrisState.controlPickerRequest = "printing"; GlobalStates.controlPanelOpen = true }
+        function sharing(): void { IrisState.controlPickerRequest = "omdrop"; GlobalStates.controlPanelOpen = true }
         function notifications(): void { GlobalStates.toggleSidebarRight("") }
         function set(key: string, value: string): bool {
             let parsed = value

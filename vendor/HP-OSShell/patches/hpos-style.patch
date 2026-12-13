@@ -1,833 +1,9 @@
---- a/modules/iris/bar/IrisBar.qml
-+++ b/modules/iris/bar/IrisBar.qml
-@@ -23,6 +23,7 @@
- import qs.modules.iris.palette
- import qs.modules.iris.orbit
- import qs.modules.iris.wallpaper
-+import qs.modules.hpos.design
- import qs.modules.iris.style
- import qs.modules.iris.components as IrisParts
- import qs.modules.iris.pieces
-@@ -780,6 +781,7 @@
-                     }
-                     Region { item: islandEdgeStrip.armed ? islandEdgeStrip : null }
-                     Region { item: dockLoader.item && !dockLoader.item.inputOff ? dockLoader.item.hitItem : null }
-+                    Region { item: dockLoader.item?.assistantHitItem?.visible ? dockLoader.item.assistantHitItem : null }
-                     Region {
-                         readonly property var rect: editLoader.item?.hitRect ?? null
-                         x: rect?.x ?? 0
-@@ -982,7 +984,7 @@
-                         .concat(banners.fieldShapes)
-                         .concat(IrisFrame.placeShapesOn(barWindow.screen?.name ?? ""))
-                     const bodies = hung.filter(shape => shape.joins === "island")
--                    const island = barWindow.islandTucked ? [] : (islandLoader.item?.fieldShapes ?? []).map(shape => {
-+                    const island = (barWindow.islandTucked || (HposTokens.active && windowLoader.loadedBottom && !(islandLoader.item?.expanded ?? false))) ? [] : (islandLoader.item?.fieldShapes ?? []).map(shape => {
-                         if (!shape.satellite) return shape
-                         const reach = IrisStyle.fuse
-                         const body = bodies.find(b => shape.x < b.x + b.width + reach && shape.x + shape.width > b.x - reach
-@@ -1149,6 +1151,9 @@
-                     asynchronous: true
-                     sourceComponent: IrisDock {
-                         screen: barWindow.screen
-+                        statusRect: islandLoader.active && islandLoader.visible
-+                            ? Qt.rect(islandInput.x, islandInput.y, islandInput.width, islandInput.height)
-+                            : Qt.rect(0, 0, 0, 0)
-                         onPieceActivated: (slot, kind, rect) => stage.activate(slot, kind, rect)
-                         onPieceMenuRequested: (slot, kind, rect, menu) => {
-                             menu.model = stage.pieceMenu(slot, kind, rect)
---- a/modules/iris/components/IrisGlassEdge.qml
-+++ b/modules/iris/components/IrisGlassEdge.qml
-@@ -31,7 +31,7 @@
-         antialiasing: true
-         border.width: root.lineWidth
-         border.color: ColorUtils.applyAlpha(IrisStyle.glassEdgeColour, IrisStyle.glassEdgeLight)
--        layer.enabled: true
-+        layer.enabled: IrisStyle.hposFullEffects
-         layer.effect: MultiEffect {
-             maskEnabled: true
-             maskSource: litFade
-@@ -43,7 +43,7 @@
-         id: litFade
-         anchors.fill: parent
-         visible: false
--        layer.enabled: true
-+        layer.enabled: IrisStyle.hposFullEffects
-         gradient: Gradient {
-             GradientStop { position: 0; color: "white" }
-             GradientStop { position: 0.55; color: "transparent" }
---- a/modules/iris/components/IrisLightWash.qml
-+++ b/modules/iris/components/IrisLightWash.qml
-@@ -18,7 +18,7 @@
-     readonly property real extent: Math.max(1, root.across ? root.width : root.height)
-     readonly property real fall: Math.min(0.7, Math.max(0.12, Math.max(IrisStyle.lightReach, 1.5 * root.shapeRadius) / root.extent))
- 
--    visible: IrisStyle.auraStrength > 0 && root.light.a > 0
-+    visible: IrisStyle.hposFullEffects && IrisStyle.auraStrength > 0 && root.light.a > 0
-     opacity: root.presence * Math.min(1, IrisStyle.tweak("lightReach", 0.5, 3))
- 
-     // A shader rather than a Rectangle gradient: the same three stops, dithered, so the long faint ramp does not band.
---- a/modules/iris/components/IrisMorphSurface.qml
-+++ b/modules/iris/components/IrisMorphSurface.qml
-@@ -8,6 +8,7 @@
- import qs.modules.common.functions
- import qs.modules.iris.frame
- import qs.modules.iris.style
-+import qs.modules.hpos.design
- import qs.modules.iris.field as Field
- 
- Item {
-@@ -283,6 +284,7 @@
-         Field.IrisField {
-             anchors.fill: parent
-             framed: false
-+            materialThickness: IrisStyle.hposThickness(root.motionSurface)
-             compositorAllowed: root.blurs
-             sceneOrigin: {
-                 void (root.x + root.y + (root.parent?.x ?? 0) + (root.parent?.y ?? 0))
-@@ -309,7 +311,7 @@
-             ? root.lerp(Math.min(Math.min(root.start.width, root.start.height) / 2, root.fromRadius * root.originShare), root.radius)
-             : root.lerp(root.fromRadius, root.radius))
-         color: root.material === "field" ? IrisStyle.bodyClip
--            : root.material === "compositor" ? IrisStyle.placeSurface : root.color
-+            : root.material === "compositor" ? (HposTokens.active ? IrisStyle.hposSurface(root.motionSurface) : IrisStyle.placeSurface) : root.color
-         // Visible from the request: forceActiveFocus() is ignored on invisible subtrees.
-         visible: root.open || root.presentation > 0
-         opacity: root.warming ? root.warmth : root.armed || root.presentation > 0 ? root.emergence : 0
-@@ -318,6 +320,7 @@
-             anchors.fill: parent
-             active: root.material === "wallpaper"
-             sourceComponent: IrisGlassPane {
-+                tint: HposTokens.active ? IrisStyle.hposSurface(root.motionSurface) : IrisStyle.placeSurface
-                 sceneOffset: {
-                     void (root.x + root.y + chassis.x + chassis.y + (root.parent?.x ?? 0) + (root.parent?.y ?? 0))
-                     return chassis.mapToItem(null, 0, 0)
---- a/modules/iris/components/IrisSurface.qml
-+++ b/modules/iris/components/IrisSurface.qml
-@@ -1,14 +1,17 @@
- pragma ComponentBehavior: Bound
- 
- import QtQuick
-+import QtQuick.Effects
- import qs.modules.common
- import qs.modules.common.widgets
- import qs.modules.iris.style
-+import qs.modules.hpos.design
- 
- PanelSurface {
-     id: root
- 
-     property bool raised: false
-+    property string materialThickness: root.raised ? "ULTRA_THICK" : "REGULAR"
-     property bool quiet: false
-     property real radius: IrisStyle.radius
-     property bool notchTop: false
-@@ -24,6 +27,16 @@
-     borderWidthOverride: 1
-     clipContent: false
- 
-+    RectangularShadow {
-+        anchors.fill: parent
-+        z: -2
-+        visible: HposTokens.active && IrisStyle.hposFullEffects && !root.quiet
-+        radius: root.radius
-+        blur: HposTokens.recipe(root.materialThickness).elevation * 2
-+        offset.y: HposTokens.recipe(root.materialThickness).elevation / 3
-+        color: HposTokens.dark ? "#50000000" : "#180b203d"
-+    }
-+
-     Rectangle {
-         anchors.fill: parent
-         z: -1
-@@ -33,7 +46,9 @@
-         topRightRadius: root.notchTop ? 0 : radius
-         bottomLeftRadius: root.notchBottom ? 0 : radius
-         bottomRightRadius: root.notchBottom ? 0 : radius
--        color: IrisStyle.surface
-+        color: HposTokens.active ? HposTokens.surface : IrisStyle.surface
-+        border.width: HposTokens.active ? 1 : 0
-+        border.color: HposTokens.active ? HposTokens.outline : "transparent"
-         antialiasing: true
-     }
- }
---- a/modules/iris/components/IrisText.qml
-+++ b/modules/iris/components/IrisText.qml
-@@ -2,6 +2,7 @@
- import QtQuick.Layouts
- import qs.modules.common.widgets
- import qs.modules.iris.style
-+import qs.modules.hpos.design
- 
- StyledText {
-     id: root
-@@ -26,7 +27,7 @@
-         : role === IrisText.Display || role === IrisText.Metric ? Font.Bold : Font.Medium)
-     font.letterSpacing: role === IrisText.Display ? IrisStyle.tracking(IrisStyle.typeDisplay)
-         : role === IrisText.Metric ? IrisStyle.tracking(IrisStyle.typeTitleLarge) : 0
--    font.variableAxes: ({})
-+    font.variableAxes: HposTokens.active ? ({ "wght": IrisStyle.weight(role === IrisText.Title ? Font.DemiBold : role === IrisText.Display || role === IrisText.Metric ? Font.Bold : Font.Normal) }) : ({})
-     // Whole-pixel size: a text's fractional natural size puts every neighbour after it off the pixel grid.
-     width: Math.ceil(implicitWidth)
-     height: root.wrapMode === Text.NoWrap ? Math.ceil(root.implicitHeight) : root.implicitHeight
---- a/modules/iris/dock/IrisDock.qml
-+++ b/modules/iris/dock/IrisDock.qml
-@@ -12,17 +12,31 @@
- import qs.modules.common.widgets
- import qs.modules.iris.frame
- import qs.modules.iris.style
-+import qs.modules.hpos.design
-+import qs.modules.hpos.launcher
- import qs.modules.iris.components
- import qs.modules.iris.pieces
- 
- Item {
-     id: root
-     property var screen: null
-+    property rect statusRect: Qt.rect(0, 0, 0, 0)
-     anchors.fill: parent
-     readonly property bool showLauncher: Config.options?.iris?.dock?.launcher ?? true
-     readonly property var options: Config.options?.iris?.dock ?? ({})
-     readonly property real d: IrisStyle.density
--    readonly property real iconSize: Math.max(28, Math.min(64, Number(root.options?.iconSize ?? 40))) * root.d
-+    // PC reference: edge-to-edge 80vp taskbar, 48vp icons, 64vp pitch.
-+    readonly property bool hposTaskbar: HposTokens.active && root.atBottom
-+    readonly property real hposTaskbarHeight: (Math.max(28, Math.min(64, Number(root.options?.iconSize ?? 48))) + 32) * root.d
-+    readonly property real iconSize: {
-+        const requested = Math.max(28, Math.min(64, Number(root.options?.iconSize ?? 40))) * root.d
-+        if (!root.hposTaskbar) return requested
-+        // Leave the fixed left control and the live tray reachable on small outputs.
-+        const apps = root.ordered.filter(e => e.appId !== "SEPARATOR").length + (root.showLauncher ? 1 : 0) + root.pieces.length
-+        const separators = root.ordered.filter(e => e.appId === "SEPARATOR").length + (root.pieces.length > 0 ? 1 : 0)
-+        const available = (root.screen?.width ?? root.width) - root.statusRect.width - 120 * root.d
-+        return Math.max(28 * root.d, Math.min(requested, (available - 16 * root.d - separators * 15 * root.d) / Math.max(1, apps) - 16 * root.d))
-+    }
-     readonly property string edge: IrisFrame.dockEdge
-     readonly property bool atTop: root.edge === "top"
-     readonly property bool atBottom: root.edge === "bottom"
-@@ -50,7 +63,7 @@
-     readonly property bool revealOnEmpty: root.options?.revealOnEmpty ?? true
-     readonly property var entries: {
-         const list = root.trimmed(root.ordered)
--        if (root.showLauncher && list.length > 0) list.unshift({ appId: "SEPARATOR" })
-+        if (root.showLauncher && !root.hposTaskbar && list.length > 0) list.unshift({ appId: "SEPARATOR" })
-         return list
-     }
-     function trimmed(list: var): var {
-@@ -82,7 +95,7 @@
-         return out
-     }
-     function centreIn(ids: var, appId: string): real {
--        let x = root.showLauncher ? root.slotWidth + root.separatorWidth + 2 * root.slotSpacing : 0
-+        let x = root.showLauncher ? root.slotWidth + (root.hposTaskbar ? root.slotSpacing : root.separatorWidth + 2 * root.slotSpacing) : 0
-         for (const id of root.trimmed(ids)) {
-             const w = id === "SEPARATOR" ? root.separatorWidth : root.slotWidth
-             if (id === appId) return x + w / 2
-@@ -195,7 +208,7 @@
-         function onSidebarRightOpenChanged(): void { if (GlobalStates.sidebarRightOpen) root.seenAllAt = Date.now() }
-         function onControlPanelOpenChanged(): void { if (GlobalStates.controlPanelOpen) root.seenAllAt = Date.now() }
-     }
--    readonly property real slotWidth: root.iconSize + 10 * root.d
-+    readonly property real slotWidth: root.iconSize + (root.hposTaskbar ? 14 : 10) * root.d
-     readonly property real plateSize: Math.round(root.iconSize + 6 * root.d)
-     readonly property real separatorWidth: 13 * root.d
-     readonly property real slotSpacing: 2 * root.d
-@@ -237,6 +250,7 @@
-     readonly property alias overFullscreen: window.overFullscreen
-     readonly property alias inputOff: window.inputOff
-     readonly property alias hitItem: hitArea
-+    readonly property alias assistantHitItem: hposSearch
-     readonly property alias bodyShape: window.bodyShape
-     readonly property alias editShapes: window.editShapes
-     // Customize selects the Dock first and what is in it second, as a design tool enters a group: a click on an app
-@@ -300,11 +314,18 @@
-                 }
-             }
-             readonly property bool menuOpen: window.menuApp !== null
--            readonly property real dockHeight: root.iconSize + 18 * root.d
-+            readonly property real dockHeight: root.hposTaskbar ? root.hposTaskbarHeight : root.iconSize + 18 * root.d
-             // Notch: the body rests on the band's inner line and melts into it.
-             // Plain: it floats, keeping its own air above the band.
-             readonly property real bodyAir: root.notch ? 0 : 10 * root.d
--            readonly property real edgeGap: IrisFrame.band + window.bodyAir
-+            readonly property real edgeGap: root.hposTaskbar ? 0 : IrisFrame.band + window.bodyAir
-+            readonly property var hposPlacement: HposTokens.active && root.atBottom
-+                && IrisFrame.islandEdge === root.edge
-+                ? IrisFrame.hposDockPlacement(window.width, dock.width,
-+                    root.height - window.edgeGap - window.dockHeight, window.dockHeight,
-+                    root.statusRect, 12 * root.d)
-+                : ({ x: (window.width - dock.width) / 2, lift: 0 })
-+            readonly property real hposLift: window.revealed ? window.hposPlacement.lift : 0
-             readonly property real headroom: root.magnify ? root.iconSize * root.magnifyGain + 30 * root.d : 30 * root.d
-             readonly property string material: {
-                 const chosen = String(root.options?.material ?? "inherit")
-@@ -394,8 +415,8 @@
-                     : Math.max(2, window.dockHeight + window.edgeOffset
-                         + (root.magnify && !window.menuOpen ? root.iconSize * root.magnifyGain + 4 * root.d : 0))
-                 readonly property real span: (root.vertical ? dock.height : dock.width) + (window.revealed ? 0 : 40 * root.d)
--                x: root.vertical ? (root.atLeft ? 0 : window.width - hitArea.depth) : Math.round((window.width - hitArea.span) / 2)
--                y: root.vertical ? Math.round((window.height - hitArea.span) / 2) : (root.atTop ? 0 : window.height - hitArea.depth)
-+                x: root.vertical ? (root.atLeft ? 0 : window.width - hitArea.depth) : Math.round(dock.x + (dock.width - hitArea.span) / 2)
-+                y: root.vertical ? Math.round((window.height - hitArea.span) / 2) : (root.atTop ? 0 : window.height - hitArea.depth - window.hposLift)
-                 width: root.vertical ? hitArea.depth : hitArea.span
-                 height: root.vertical ? hitArea.span : hitArea.depth
-             }
-@@ -405,7 +426,7 @@
-                 if (window.menuOpen) return window.frozenSlotX
-                 if (!root.magnify || !window.pointerOnDock || !window.revealed || root.slideApp.length > 0) return null
-                 const x = root.vertical ? windowHover.point.position.y - (window.height - dock.baseWidth) / 2
--                    : windowHover.point.position.x - (window.width - dock.baseWidth) / 2
-+                    : windowHover.point.position.x - dock.x - (dock.width - dock.baseWidth) / 2
-                 if (x < -root.slotWidth || x > dock.baseWidth + root.slotWidth) return null
-                 return x - dock.padding
-             }
-@@ -469,11 +490,11 @@
-                         radius: 0, paints: true, fuse: IrisStyle.fuseDeep, id: "dockEdge", glass: window.bodyGlass })
-                 }
-                 out.push({
--                    x: Math.round(p.x + (root.atLeft ? -attached : 0)),
--                    y: Math.round(p.y + window.screenOffsetY + (root.atTop ? -attached : 0)),
--                    width: Math.round(dock.width + (root.vertical ? attached : 0)),
-+                    x: root.hposTaskbar ? 0 : Math.round(p.x + (root.atLeft ? -attached : 0)),
-+                    y: root.hposTaskbar ? screenH - window.dockHeight : Math.round(p.y + window.screenOffsetY + (root.atTop ? -attached : 0)),
-+                    width: root.hposTaskbar ? screenW : Math.round(dock.width + (root.vertical ? attached : 0)),
-                     height: Math.round(dock.height + (root.vertical ? 0 : attached)),
--                    radius: dock.radius, paints: true,
-+                    radius: root.hposTaskbar ? 0 : dock.radius, paints: true,
-                     fuse: root.notch ? Math.round(IrisStyle.fuseEdge * window.notchReveal) : IrisStyle.fuse,
-                     id: "dock", joins: !root.notch ? "" : IrisFrame.framed ? "frame" : "dockEdge", glass: window.bodyGlass
-                 })
-@@ -504,23 +525,45 @@
-                 GlobalStates.irisDockBody = bodies
-             }
- 
-+            Item {
-+                id: hposSearch
-+                visible: root.hposTaskbar && window.revealed
-+                enabled: visible
-+                x: 18 * root.d
-+                y: window.height - window.dockHeight
-+                width: 52 * root.d
-+                height: window.dockHeight
-+                Image {
-+                    anchors.centerIn: parent
-+                    width: 50 * root.d
-+                    height: width
-+                    source: Qt.resolvedUrl("../../../assets/larp/hmglow.png")
-+                    sourceSize: Qt.size(128, 128)
-+                    opacity: hposSearchHover.hovered ? 1 : 0.86
-+                }
-+                HoverHandler { id: hposSearchHover; cursorShape: Qt.PointingHandCursor }
-+                TapHandler { onTapped: HposStartState.toggle() }
-+                Accessible.role: Accessible.Button
-+                Accessible.name: Translation.tr("Start")
-+            }
-+
-             readonly property real notchReveal: Math.max(0, Math.min(1, (window.edgeOffset + window.dockHeight) / window.dockHeight))
-             IrisSurface {
-                 id: dock
-                 // The ends give the first and last hover plate room to sit concentric with the Dock's end curve:
-                 // a plate of radius r starts R − r from an end of radius R (nothing changes on a tight Dock).
--                readonly property real padding: Math.max(8 * root.d,
-+                readonly property real padding: root.hposTaskbar ? 8 * root.d : Math.max(8 * root.d,
-                     dock.radius - IrisStyle.iconRadius(root.plateSize) - (root.slotWidth - root.plateSize) / 2)
-                 readonly property real baseWidth: (window.baseCenters.length > 0
-                     ? window.baseCenters[window.baseCenters.length - 1] + root.slotWidth / 2 : 0) + dock.padding * 2
-                 width: root.vertical ? window.dockHeight : Math.min(window.width - 32, appRow.implicitWidth + dock.padding * 2)
-                 height: root.vertical ? Math.min(window.height - 32, appRow.implicitHeight + dock.padding * 2) : window.dockHeight
-                 x: root.vertical ? (root.atLeft ? window.edgeOffset : window.width - width - window.edgeOffset)
--                    : Math.round((window.width - width) / 2)
-+                    : Math.round(window.hposPlacement.x)
-                 y: root.vertical ? Math.round((window.height - height) / 2)
--                    : root.atTop ? window.edgeOffset : window.height - height - window.edgeOffset
-+                    : root.atTop ? window.edgeOffset : window.height - height - window.edgeOffset - window.hposLift
-                 readonly property real thickness: root.vertical ? width : height
--                radius: IrisStyle.profileRadius(IrisStyle.bodyProfile(IrisStyle.dockShape, root.notch), dock.thickness)
-+                radius: root.hposTaskbar ? 0 : IrisStyle.profileRadius(IrisStyle.bodyProfile(IrisStyle.dockShape, root.notch), dock.thickness)
-                 quiet: true
-                 opacity: window.revealed || window.edgeOffset > -window.dockHeight ? 1 : 0
- 
-@@ -567,7 +610,8 @@
-                         + (root.pieces.length > 0 ? root.pieces.length + 1 : 0))
-                     flow: root.vertical ? Grid.TopToBottom : Grid.LeftToRight
-                     x: root.vertical ? (root.atLeft ? Math.round(4 * root.d) : parent.width - width - Math.round(4 * root.d)) : dock.padding
--                    y: root.vertical ? dock.padding : (root.atTop ? Math.round(4 * root.d) : parent.height - height - Math.round(4 * root.d))
-+                    y: root.hposTaskbar ? Math.round((parent.height - height) / 2 + 2 * root.d)
-+                        : root.vertical ? dock.padding : (root.atTop ? Math.round(4 * root.d) : parent.height - height - Math.round(4 * root.d))
-                     spacing: root.slotSpacing
-                     move: Transition {
-                         enabled: root.slideApp.length > 0 && IrisStyle.motionEnabled
-@@ -616,14 +660,20 @@
-                             onContainsMouseChanged: nameLabel.present(containsMouse ? launcherSlot : null, Translation.tr("Applications"))
-                             Item {
-                                 id: launcherGlyph
--                                x: root.edgeX(parent.width, width, 7 * root.d + (root.iconSize - root.iconSize * 0.9) / 2)
--                                y: root.edgeY(parent.height, height, 7 * root.d + (root.iconSize - root.iconSize * 0.9) / 2)
--                                width: Math.round(root.iconSize * 0.9 * launcherSlot.iconScale * (launcherArea.pressed ? IrisStyle.pressScale(0.92) : 1))
-+                                Image {
-+                                    anchors.fill: parent
-+                                    visible: root.hposTaskbar
-+                                    source: Qt.resolvedUrl("../../../assets/hpos-app-center.svg")
-+                                    sourceSize: Qt.size(96, 96)
-+                                }
-+                                x: root.edgeX(parent.width, width, 7 * root.d + (root.iconSize - root.iconSize * (root.hposTaskbar ? 1 : 0.9)) / 2)
-+                                y: root.edgeY(parent.height, height, 7 * root.d + (root.iconSize - root.iconSize * (root.hposTaskbar ? 1 : 0.9)) / 2)
-+                                width: Math.round(root.iconSize * (root.hposTaskbar ? 1 : 0.9) * launcherSlot.iconScale * (launcherArea.pressed ? IrisStyle.pressScale(0.92) : 1))
-                                 height: width
-                                 Grid {
-                                     id: launcherDots
-                                     anchors.centerIn: parent
--                                    visible: !window.spotlightHere
-+                                    visible: !root.hposTaskbar && !window.spotlightHere
-                                     readonly property real dot: Math.max(3, Math.round(launcherGlyph.width * 0.11))
-                                     columns: 3
-                                     spacing: Math.round(launcherGlyph.width * 0.1)
-@@ -640,7 +690,7 @@
-                                 }
-                                 MaterialSymbol {
-                                     anchors.centerIn: parent
--                                    visible: window.spotlightHere
-+                                    visible: !root.hposTaskbar && window.spotlightHere
-                                     text: "close"
-                                     iconSize: launcherGlyph.width * 0.5
-                                     color: IrisStyle.text
-@@ -746,10 +796,10 @@
- 
-                                 SequentialAnimation {
-                                     id: launchBounce
--                                    loops: 2
-+                                    loops: root.hposTaskbar ? 1 : 2
-                                     // A hop under gravity: slowing up, speeding down, and no ball-bounce on landing.
--                                    NumberAnimation { target: appSlot; property: "lift"; to: 14 * root.d; duration: IrisStyle.duration(240); easing.type: Easing.OutQuad }
--                                    NumberAnimation { target: appSlot; property: "lift"; to: 0; duration: IrisStyle.duration(240); easing.type: Easing.InQuad }
-+                                    NumberAnimation { target: appSlot; property: "lift"; to: (root.hposTaskbar ? 5 : 14) * root.d; duration: IrisStyle.duration(root.hposTaskbar ? 120 : 240); easing.type: Easing.OutQuad }
-+                                    NumberAnimation { target: appSlot; property: "lift"; to: 0; duration: IrisStyle.duration(root.hposTaskbar ? 120 : 240); easing.type: Easing.InQuad }
-                                 }
- 
-                                 HoverPlate {
-@@ -896,18 +946,18 @@
-                                     readonly property bool urgent: root.appUrgent(entry.app)
-                                     x: Math.round(root.atLeft ? 0 : root.atRight ? appSlot.width - width
-                                         : appButton.iconCentreInSlot.x - width / 2)
--                                    y: Math.round(root.atTop ? 0 : root.atBottom ? appSlot.height - height
-+                                    y: Math.round(root.atTop ? 0 : root.atBottom ? appSlot.height - height + (root.hposTaskbar ? 5 * root.d : 0)
-                                         : appButton.iconCentreInSlot.y - height / 2)
-                                     spacing: Math.max(1, Math.round(2.5 * root.d))
-                                     visible: windows > 0
-                                     Repeater {
--                                        model: indicators.windows
-+                                        model: root.hposTaskbar ? Math.min(1, indicators.windows) : indicators.windows
-                                         IrisPulse {
-                                             id: indicator
-                                             required property int index
--                                            readonly property bool lead: indicator.index === indicators.focusedIndex
-+                                            readonly property bool lead: root.hposTaskbar ? appSlot.focused : indicator.index === indicators.focusedIndex
-                                             readonly property real dot: 2 * Math.max(1, Math.round(2 * root.d))
--                                            property real along: indicator.lead ? 2 * Math.round(6 * root.d) : indicator.dot
-+                                            property real along: !root.hposTaskbar && indicator.lead ? 2 * Math.round(6 * root.d) : indicator.dot
-                                             height: root.vertical ? Math.round(indicator.along) : indicator.dot
-                                             width: root.vertical ? indicator.dot : Math.round(indicator.along)
-                                             radius: Math.min(width, height) / 2
---- a/modules/iris/field/IrisField.qml
-+++ b/modules/iris/field/IrisField.qml
-@@ -5,12 +5,14 @@
- import qs.services
- import qs.modules.common
- import qs.modules.iris.style
-+import qs.modules.hpos.design
- import qs.modules.iris.frame
- 
- Item {
-     id: root
- 
-     property var shapes: []
-+    property string materialThickness: IrisStyle.hposFieldThickness(root.shapes)
-     property color tint: IrisStyle.bodySurface
-     property color rim: IrisStyle.rim
-     property real rimWidth: IrisStyle.rimWidth
-@@ -261,7 +263,7 @@
-         readonly property vector4d glassE: pass.glassBlock(4)
-         readonly property bool backdropReady: root.backdropSource?.ready ?? false
-         readonly property vector4d glass: Qt.vector4d(pass.backdropReady ? 1 : 0, root.framed ? root.frameGlass : 0,
--            IrisStyle.glassTint, IrisStyle.glassLip)
-+            (HposTokens.active ? IrisStyle.hposAlpha(root.materialThickness) : IrisStyle.glassTint), IrisStyle.glassLip)
-         readonly property vector4d edgeWave: root.edgeWave
-         readonly property vector4d waveClock: Qt.vector4d(root.waveClock, 0, 0, 0)
-         readonly property vector4d frameLight: Qt.vector4d(root.frameMusicAppearance, root.frameMusicLevel,
---- a/modules/iris/field/IrisGlassSource.qml
-+++ b/modules/iris/field/IrisGlassSource.qml
-@@ -11,6 +11,7 @@
-     id: root
- 
-     property var screen: null
-+    readonly property real textureDivisor: IrisStyle.hposFullEffects ? 2 : 4
-     width: root.screen?.width ?? 0
-     height: root.screen?.height ?? 0
-     readonly property bool ready: view.ready
-@@ -24,8 +25,8 @@
-         anchors.fill: parent
-         screen: root.screen
-         provideTexture: true
--        decodeSize: Qt.size(Math.max(1, Math.round((root.screen?.width ?? root.width) / 2)),
--            Math.max(1, Math.round((root.screen?.height ?? root.height) / 2)))
-+        decodeSize: Qt.size(Math.max(1, Math.round((root.screen?.width ?? root.width) / root.textureDivisor)),
-+            Math.max(1, Math.round((root.screen?.height ?? root.height) / root.textureDivisor)))
-     }
- 
-     MultiEffect {
-@@ -33,7 +34,7 @@
-         anchors.fill: parent
-         visible: false
-         layer.enabled: true
--        layer.textureSize: Qt.size(Math.max(1, Math.round(root.width / 2)), Math.max(1, Math.round(root.height / 2)))
-+        layer.textureSize: Qt.size(Math.max(1, Math.round(root.width / root.textureDivisor)), Math.max(1, Math.round(root.height / root.textureDivisor)))
-         source: view.textureItem
-         autoPaddingEnabled: false
-         blurEnabled: true
---- a/modules/iris/frame/IrisFrame.qml
-+++ b/modules/iris/frame/IrisFrame.qml
-@@ -3,9 +3,29 @@
- import QtQuick
- import qs.modules.common
- import qs.modules.iris.style
-+import qs.modules.hpos.design
- 
- QtObject {
-     id: root
-+
-+    // Status geometry is output-local. Keep the centered position until rectangles intersect.
-+    // A second row preserves usable app targets when neither horizontal interval fits.
-+    function hposDockPlacement(screenWidth: real, dockWidth: real, dockY: real, dockHeight: real, status: var, gap: real): var {
-+        const margin = Math.min(gap, Math.max(0, (screenWidth - dockWidth) / 2))
-+        const center = Math.max(margin, (screenWidth - dockWidth) / 2)
-+        if (!status || status.width <= 0 || status.height <= 0
-+            || dockY + dockHeight <= status.y - gap || dockY >= status.y + status.height + gap)
-+            return { x: center, lift: 0 }
-+        if (center + dockWidth <= status.x - gap || center >= status.x + status.width + gap)
-+            return { x: center, lift: 0 }
-+        const left = status.x - gap - margin
-+        const rightStart = status.x + status.width + gap
-+        const right = screenWidth - margin - rightStart
-+        if (left >= dockWidth && (left >= right || right < dockWidth))
-+            return { x: Math.min(center, status.x - gap - dockWidth), lift: 0 }
-+        if (right >= dockWidth) return { x: Math.max(center, rightStart), lift: 0 }
-+        return { x: center, lift: Math.max(0, dockY + dockHeight - status.y + gap) }
-+    }
- 
-     readonly property var bar: Config.options?.iris?.bar ?? ({})
-     readonly property var dock: Config.options?.iris?.dock ?? ({})
-@@ -56,7 +76,7 @@
-     readonly property real musicLight: Math.max(0, Math.min(1, Number(root.surround?.musicLight ?? 35) / 100))
-     readonly property real musicLightWidth: Math.max(1, Math.min(18, Number(root.surround?.musicLightWidth ?? 5))) * root.d
- 
--    readonly property bool framed: Boolean(root.surround?.enable ?? false)
-+    readonly property bool framed: !HposTokens.active && Boolean(root.surround?.enable ?? false)
-     readonly property real band: root.framed
-         ? Math.max(1, Math.round(Number(root.surround?.thickness ?? 10) * root.d)) : 0
-     readonly property real cornerRadius: root.framed
-@@ -70,7 +90,7 @@
-     readonly property string islandEdge: root.edges.includes(String(root.bar?.position ?? "top")) ? String(root.bar.position) : "top"
-     readonly property string dockEdge: {
-         const wanted = String(root.dock?.position ?? "auto")
--        return root.edges.includes(wanted) && wanted !== root.islandEdge ? wanted : root.opposite(root.islandEdge)
-+        return root.edges.includes(wanted) && (HposTokens.active || wanted !== root.islandEdge) ? wanted : root.opposite(root.islandEdge)
-     }
-     readonly property string wantedIsland: String(root.bar?.position ?? "top")
-     readonly property string wantedDock: String(root.dock?.position ?? "auto")
-@@ -78,13 +98,13 @@
-     property string settledDock: ""
-     Component.onCompleted: { root.settledIsland = root.islandEdge; root.settledDock = root.dockEdge }
-     onWantedIslandChanged: {
--        if (root.edges.includes(root.wantedIsland) && root.wantedIsland === root.wantedDock
-+        if (!HposTokens.active && root.edges.includes(root.wantedIsland) && root.wantedIsland === root.wantedDock
-                 && root.settledIsland.length > 0 && root.settledIsland !== root.wantedIsland)
-             Config.setNestedValue("iris.dock.position", root.settledIsland)
-         root.settle()
-     }
-     onWantedDockChanged: {
--        if (root.edges.includes(root.wantedDock) && root.wantedDock === root.islandEdge
-+        if (!HposTokens.active && root.edges.includes(root.wantedDock) && root.wantedDock === root.islandEdge
-                 && root.settledDock.length > 0 && root.settledDock !== root.wantedDock)
-             Config.setNestedValue("iris.bar.position", root.settledDock)
-         root.settle()
-@@ -104,8 +124,8 @@
-     readonly property real islandDepth: (root.bar?.reserveSpace ?? true) && !root.islandAutoHide
-         ? root.islandVisualDepth : 0
-     readonly property real dockIcon: Math.max(28, Math.min(64, Number(root.dock?.iconSize ?? 40))) * root.d
--    readonly property real dockBand: root.dockIcon + 18 * root.d
--    readonly property real dockMargin: Boolean(root.dock?.notch ?? false) ? 0 : 10 * root.d
-+    readonly property real dockBand: root.dockIcon + (HposTokens.active && root.dockEdge === "bottom" ? 32 : 18) * root.d
-+    readonly property real dockMargin: (HposTokens.active && root.dockEdge === "bottom") || Boolean(root.dock?.notch ?? false) ? 0 : 10 * root.d
-     readonly property real dockVisualDepth: (root.dock?.enable ?? true) && !(root.dock?.autoHide ?? false)
-         ? root.dockBand + root.dockMargin : 0
-     readonly property real dockDepth: (root.dock?.enable ?? true)
---- a/modules/iris/style/IrisStyle.qml
-+++ b/modules/iris/style/IrisStyle.qml
-@@ -7,6 +7,7 @@
- import qs.modules.common
- import qs.modules.common.functions
- import qs.services
-+import qs.modules.hpos.design
- 
- QtObject {
-     id: root
-@@ -87,6 +88,7 @@
-     readonly property int typeDisplay: Math.round(28 * root.typeScale)
-     // Inter's optical tracking (a + b·e^(c·size) em) in whole pixels: 0 to 25 px, −1 from 26, −2 from 68.
-     function tracking(px: real): int {
-+        if (HposTokens.active) return 0
-         return Math.round(px * (-0.0223 + 0.185 * Math.exp(-0.1745 * px)))
-     }
- 
-@@ -152,9 +154,9 @@
-         const own = String(root.appearance?.surfaces?.cards?.grabber ?? "auto")
-         return own === "auto" ? Boolean(root.cardDesign.grabber ?? false) : own === "on"
-     }
--    readonly property int radius: Math.round(Math.max(16, Math.min(40, Number(root.appearance?.expandedRadius ?? 28))) * root.density)
--    readonly property int radiusSmall: Math.max(4, Math.round(root.radius * 0.58))
--    readonly property int radiusTiny: Math.max(3, Math.round(root.radius * 0.36))
-+    readonly property int radius: HposTokens.active ? Math.round(28 * root.density) : (Math.round(Math.max(16, Math.min(40, Number(root.appearance?.expandedRadius ?? 28))) * root.density))
-+    readonly property int radiusSmall: HposTokens.active ? Math.round(12 * root.density) : (Math.max(4, Math.round(root.radius * 0.58)))
-+    readonly property int radiusTiny: HposTokens.active ? Math.round(8 * root.density) : (Math.max(3, Math.round(root.radius * 0.36)))
-     readonly property int gap: Math.max(4, Math.round(8 * root.density))
-     readonly property int gapLarge: Math.max(8, Math.round(14 * root.density))
-     readonly property int spaceSmall: Math.max(4, Math.round(6 * root.density))
-@@ -200,8 +202,8 @@
-         const configured = String(value ?? "")
-         return configured.length > 0 ? configured : (root.defaultFaces[path] ?? root.faceText)
-     }
--    readonly property string fontMain: root.face("iris.appearance.fontFamily", root.appearance?.fontFamily)
--    readonly property string fontTitle: root.face("iris.appearance.titleFontFamily", root.appearance?.titleFontFamily)
-+    readonly property string fontMain: HposTokens.active ? HposTokens.fontFamily : (root.face("iris.appearance.fontFamily", root.appearance?.fontFamily))
-+    readonly property string fontTitle: HposTokens.active ? HposTokens.fontFamily : (root.face("iris.appearance.titleFontFamily", root.appearance?.titleFontFamily))
-     // 220 font.weight bindings hang off this one. Read straight through `theme`, it is recomputed
-     // every time Config is reloaded — which is every write of any key — and drags all 220 with it,
-     // measured at six dropped frames per write. The name changes only when the weight really does.
-@@ -214,12 +216,12 @@
-         return steps[Math.max(0, Math.min(steps.length - 1, at + root.weightShift))]
-     }
-     readonly property int figureWeight: ({ light: Font.Light, regular: Font.Normal })[root.appearance?.figureWeight ?? "bold"] ?? Font.Bold
--    readonly property string fontNumbers: root.face("iris.appearance.numbersFontFamily", root.appearance?.numbersFontFamily)
-+    readonly property string fontNumbers: HposTokens.active ? HposTokens.fontFamily : (root.face("iris.appearance.numbersFontFamily", root.appearance?.numbersFontFamily))
- 
-     readonly property color canvas: Appearance.colors.colLayer0Base
-     // iRiS is dark by construction. The light scheme turns its material and ink over; Ink sits between them, washi
-     // and sumi, softer than white. Auto follows the system (dark or light); each scheme is tuned on its own.
--    readonly property string schemeChoice: String(root.appearance?.scheme ?? "auto")
-+    readonly property string schemeChoice: HposTokens.active ? (HposTokens.dark ? "dark" : "light") : (String(root.appearance?.scheme ?? "auto"))
-     // The colour theme in use, when the person chose one that is not the wallpaper's: it is what the apps wear.
-     readonly property string colourTheme: String(ThemeService.currentTheme ?? "auto")
-     // Auto: the system's dark or light, and Ink when the apps wear the Ink theme.
-@@ -279,15 +281,42 @@
-     function materialLabel(name: string): string {
-         return root.materialLabels[name] ?? (name === "wallpaper" ? "Wallpaper" : name === "theme" ? "Theme" : name)
-     }
--    readonly property color surfaceOpaque: root.role("surface", "#000000")
-+    readonly property color surfaceOpaque: HposTokens.active ? HposTokens.surface : (root.role("surface", "#000000"))
-     readonly property color darkSurfaceOpaque: Qt.color(root.washiDark?.materials?.[root.materialName] ?? "#000000")
-     readonly property bool plainBlack: root.materialName === "black"
--    readonly property color surfaceHighOpaque: root.role("surfaceHigh", "#1c1c1e")
--    readonly property color surfaceHighestOpaque: root.role("surfaceHighest", "#2c2c2e")
-+    readonly property color surfaceHighOpaque: HposTokens.active ? HposTokens.elevated : (root.role("surfaceHigh", "#1c1c1e"))
-+    readonly property color surfaceHighestOpaque: HposTokens.active ? HposTokens.canvas : (root.role("surfaceHighest", "#2c2c2e"))
-     readonly property real tintAmount: Math.max(0, Math.min(1, Number(root.appearance?.tint ?? 0) / 100))
-     readonly property color tintSeed: root.accent
-     function tinted(base: color, strength: real): color {
-         return root.tintAmount <= 0 ? base : ColorUtils.mix(base, root.tintSeed, 1 - strength * root.tintAmount)
-+    }
-+    // Shared fields use their strongest material; independently hosted surfaces use their own role.
-+    readonly property bool hposFullEffects: !HposTokens.active || HposTokens.quality === "full"
-+    function hposThickness(id: string): string {
-+        const name = id.toLowerCase()
-+        if (/dialog|confirm|polkit/.test(name)) return "ULTRA_THICK"
-+        if (/menu|notification/.test(name)) return "THICK"
-+        if (/search|field/.test(name)) return "THIN"
-+        if (/dock|island|toolbar|osd/.test(name)) return "ULTRA_THIN"
-+        return "REGULAR"
-+    }
-+    function hposFieldThickness(shapes: var): string {
-+        let chosen = "ULTRA_THIN"
-+        let count = 0
-+        for (const shape of shapes ?? []) {
-+            if (shape.paints === false) continue
-+            const name = root.hposThickness(String(shape.id ?? ""))
-+            if (HposTokens.materialNames.indexOf(name) > HposTokens.materialNames.indexOf(chosen)) chosen = name
-+            count++
-+        }
-+        return count > 0 ? chosen : "REGULAR"
-+    }
-+    function hposAlpha(thickness: string): real {
-+        return HposTokens.tint(thickness).a
-+    }
-+    function hposSurface(id: string): color {
-+        return root.glassy ? HposTokens.tint(root.hposThickness(id)) : HposTokens.surface
-     }
-     readonly property color surface: root.surfaceOpaque
-     readonly property color bodySurface: root.surfaceOpaque
-@@ -297,7 +326,7 @@
-     // person keeps them solid. A Glass mode they chose stands.
-     readonly property string glassRequested: ["wallpaper", "compositor"].includes(String(root.glassOptions?.mode ?? ""))
-         ? root.glassOptions.mode : root.lumeOn ? "wallpaper" : "off"
--    readonly property bool glassy: root.glassRequested !== "off" && Appearance.effectsEnabled
-+    readonly property bool glassy: (!HposTokens.active || !HposTokens.reducedTransparency) && root.glassRequested !== "off" && Appearance.effectsEnabled
-     readonly property bool menuCompact: String(root.appearance?.surfaces?.menus?.density ?? "compact") === "compact"
-     readonly property bool glassCompositor: root.glassy && root.glassRequested === "compositor" && Appearance.compositorBlurActive
-         && IrisCompositorBlur.usable
-@@ -313,7 +342,7 @@
-     // and the accent keep the wallpaper's tint, or every window opened would regenerate every app theme. 4.5:1 there,
-     // not 7: an always-thick Blur left nothing to see through.
-     readonly property bool bodiesCovered: root.glassCompositor && Lume.covered(root.placeOutput)
--    readonly property real glassTint: root.bodiesCovered
-+    readonly property real glassTint: HposTokens.active ? root.hposAlpha("REGULAR") : root.bodiesCovered
-         ? Math.max(root.wallpaperGlassTint, Math.min(0.9, root.legibleVeil("glass", 0.72, 0.18, 1))) : root.wallpaperGlassTint
-     // What the apps wear: the paper itself, solved with the shell's palette (IrisWashi `apps`). Frost over the wallpaper
-     // changes with every window behind it; an app window is opaque, so it wears the paper the frost is held to.
-@@ -327,7 +356,7 @@
-     readonly property color bodyClip: Qt.rgba(0, 0, 0, 0.004)
-     readonly property color placeSurface: root.glassy ? ColorUtils.applyAlpha(root.surfaceOpaque, root.glassTint) : root.surface
-     readonly property real glassLip: 0
--    readonly property bool afterglow: String(root.appearance?.texture ?? "solid") === "afterglow"
-+    readonly property bool afterglow: root.hposFullEffects && String(root.appearance?.texture ?? "solid") === "afterglow"
-     readonly property var afterglowOptions: root.appearance?.afterglow ?? ({})
-     function afterglowPercent(name: string, fallback: real): real {
-         const value = Number(root.afterglowOptions?.[name] ?? fallback)
-@@ -364,7 +393,7 @@
-     readonly property vector4d afterglowBloomInk: root.colourVector(Qt.color(root.afterglowPalette.bloom), root.afterglowBloomRadius)
-     readonly property vector4d afterglowShape: Qt.vector4d(Math.round(8 * root.density), 3, 1.25 * root.density, 0)
-     // The cut edge of Blur glass (IrisField.frag): lit where it faces up, a line elsewhere.
--    readonly property real glassEdgeLight: Math.max(0, Math.min(1, Number(root.glassOptions?.edgeLight ?? 34) / 100))
-+    readonly property real glassEdgeLight: !root.hposFullEffects ? 0 : Math.max(0, Math.min(1, Number(root.glassOptions?.edgeLight ?? 34) / 100))
-     readonly property real glassEdgeLine: Math.max(0, Math.min(0.6, Number(root.glassOptions?.edgeLine ?? 10) / 100))
-     readonly property real glassEdgeWidth: Math.max(0.5, Math.min(3, Number(root.glassOptions?.edgeWidth ?? 1.5)))
-     readonly property color glassEdgeColour: {
-@@ -390,12 +419,12 @@
-         : root.tinted(root.surfaceHighestOpaque, 0.2)
-     // What sits raised on a group (a segmented thumb): the brighter step in the dark, a lit plate on paper.
-     readonly property color raised: root.light ? ColorUtils.applyAlpha(root.litLayer, root.glassy ? 0.86 : 1) : root.fillHover
--    readonly property color field: root.surfaceHighest
-+    readonly property color field: HposTokens.active ? root.hposSurface("search") : root.surfaceHighest
-     // Sumi on paper, paper white at night: the paper's own hue, 7:1 on its deepest group.
--    readonly property color text: root.role("text", "#f5f5f7")
-+    readonly property color text: HposTokens.active ? HposTokens.text : (root.role("text", "#f5f5f7"))
-     readonly property color quietInk: root.text
--    readonly property color subtext: ColorUtils.applyAlpha(root.quietInk, root.inkLevel(Math.max(0.78, root.preset.textStrong - 0.02), 0.9))
--    readonly property color muted: ColorUtils.applyAlpha(root.quietInk, root.inkLevel(Math.max(0.64, root.preset.textSecondary + 0.04), 0.8))
-+    readonly property color subtext: HposTokens.active ? HposTokens.secondary : (ColorUtils.applyAlpha(root.quietInk, root.inkLevel(Math.max(0.78, root.preset.textStrong - 0.02), 0.9)))
-+    readonly property color muted: HposTokens.active ? HposTokens.secondary : (ColorUtils.applyAlpha(root.quietInk, root.inkLevel(Math.max(0.64, root.preset.textSecondary + 0.04), 0.8)))
-     // A group's caption: secondary ink, as every other caption.
-     readonly property color label: root.subtext
-     // A colour picked from a wallpaper or artwork for light and glow (never for text): saturated and mid-bright.
-@@ -469,10 +498,10 @@
-     }
-     readonly property bool animeHighlightOn: Boolean(root.animeLayer?.highlight ?? false)
-     // The accent: actions, selection, links, live marks. 4.5:1 on every ground, and on paper a fill under white ink.
--    readonly property color baseAccent: root.accentFrom(root.followsTheme ? "theme" : String(root.appearance?.accent ?? "blue"), root.appearance?.theme?.accentHue ?? 212)
-+    readonly property color baseAccent: HposTokens.active ? HposTokens.accent : (root.accentFrom(root.followsTheme ? "theme" : String(root.appearance?.accent ?? "blue"), root.appearance?.theme?.accentHue ?? 212))
-     readonly property color accent: root.animeEnabled
-         ? root.animeAccent(root.baseAccent, root.animePaletteName, root.animeStrength) : root.baseAccent
--    readonly property color inkOnAccent: root.animeEnabled ? root.onTintFor(root.accent) : root.role("onAccent", "#101318")
-+    readonly property color inkOnAccent: HposTokens.active ? HposTokens.onAccent : (root.animeEnabled ? root.onTintFor(root.accent) : root.role("onAccent", "#101318"))
-     // Colour over imagery (the lock, artwork veils), which stays dark in every scheme: the night palette's roles.
-     readonly property color accentOnMedia: root.animeEnabled ? Lume.mark(root.accent, 0.35, 0, false, 3) : Qt.color(root.washiDark?.accent ?? "#a8c7fa")
-     readonly property color highlightOnMedia: Qt.color(root.washiDark?.highlight ?? "#ff9f0a")
-@@ -663,7 +692,7 @@
-     }
-     readonly property real shadowThrough: root.glassy ? 0.4 : 1
-     readonly property real shadowLight: root.ink ? 0.5 : root.light ? 0.55 : 1
--    readonly property color shadow: root.glowing(Math.min(0.9, 0.55 * root.tweak("shadow", 0, 1.6)) * root.shadowThrough * root.shadowLight)
-+    readonly property color shadow: HposTokens.active && HposTokens.quality === "performance" ? Qt.color("transparent") : root.glowing(Math.min(0.9, 0.55 * root.tweak("shadow", 0, 1.6)) * root.shadowThrough * root.shadowLight)
-     readonly property color material: ColorUtils.applyAlpha(root.surfaceHigh, 0.68)
-     readonly property color onMedia: "#ffffff"
-     readonly property color onMediaSecondary: ColorUtils.applyAlpha(root.onMedia, 0.72)
-@@ -704,8 +733,8 @@
-     readonly property real glassBlur: 1
-     readonly property real glassWash: 0.55
-     readonly property color clearRim: ColorUtils.applyAlpha(root.text, 0.07)
--    readonly property int glassBlurMax: 48
--    readonly property real glassSaturation: 0.3
-+    readonly property int glassBlurMax: HposTokens.active && HposTokens.quality !== "full" ? 24 : 48
-+    readonly property real glassSaturation: HposTokens.active ? 0.12 : 0.3
-     // The glass a widget shows the wallpaper through gains or loses colour with the scheme's Widget colour.
-     // On paper the frost is light: a saturation boost under it glows (a lit pane of the wallpaper's colour), so it stays neutral.
-     readonly property real widgetGlassSaturation: root.light ? Math.min(0, (root.widgetColour - 1) * 0.5)
-@@ -782,13 +811,13 @@
-     function concentricPad(outerRadius: real, floor: real): int {
-         return Math.max(Math.round(floor), Math.round(outerRadius * 0.3 + 7 * root.density))
-     }
--    readonly property int radiusPanel: root.corner(30)   // Control Center, Settings frame
--    readonly property int radiusSheet: root.corner(26)   // Spotlight, media card, wallpaper picker
--    readonly property int radiusPlate: root.corner(22)   // widget and lock plates, dialogs, blocks
--    readonly property int radiusCard: root.corner(18)    // side-panel sections, menus
--    readonly property int radiusTile: root.corner(14)    // grouped cards, tiles, results
--    readonly property int radiusRow: root.corner(10)     // list rows, menu items, small buttons
--    readonly property int radiusChip: root.corner(7)     // chips, thumbnails, small marks
-+    readonly property int radiusPanel: HposTokens.active ? Math.round(28 * root.density) : (root.corner(30))
-+    readonly property int radiusSheet: HposTokens.active ? Math.round(28 * root.density) : (root.corner(26))
-+    readonly property int radiusPlate: HposTokens.active ? Math.round(24 * root.density) : (root.corner(22))
-+    readonly property int radiusCard: HposTokens.active ? Math.round(20 * root.density) : (root.corner(18))
-+    readonly property int radiusTile: HposTokens.active ? Math.round(16 * root.density) : (root.corner(14))
-+    readonly property int radiusRow: HposTokens.active ? Math.round(12 * root.density) : (root.corner(10))
-+    readonly property int radiusChip: HposTokens.active ? Math.round(8 * root.density) : (root.corner(7))
-     readonly property int radiusMicro: root.corner(4)    // bars inside skeletons, swatches
-     readonly property real meltDepth: {
-         const t = root.tweak("melt", 0, 2)
-@@ -855,7 +884,7 @@
-     readonly property real accentRuleWidth: Math.round(24 * root.density)
-     readonly property real accentRuleHeight: Math.max(2, Math.round(3 * root.density))
- 
--    readonly property bool motionEnabled: (root.appearance?.motion ?? true) && Appearance.animationsEnabled
-+    readonly property bool motionEnabled: (!HposTokens.active || !HposTokens.reducedMotion) && (root.appearance?.motion ?? true) && Appearance.animationsEnabled
- 
-     // --- Arrival: the family grows inward once the shell has its first frame ------------------
-     // Boot, a reload and a family switch all end in shellEntryReady; the chassis rides this one
---- a/modules/iris/bar/IrisIsland.qml
-+++ b/modules/iris/bar/IrisIsland.qml
-@@ -1,6 +1,7 @@
- pragma ComponentBehavior: Bound
- 
- import QtQuick
-+import qs.modules.hpos.design
- import QtQuick.Dialogs
- import QtQuick.Layouts
- import QtQuick.Shapes
-@@ -660,13 +661,14 @@
-         if (root.rightSatelliteRest && IrisStyle.cluster && root.trailingKind === kind) return true
-         return root.leftSatelliteRest && kind === "media"
-     }
-+    readonly property var hposStatusPieces: HposTokens.active ? ["network", "sound", "controls"] : []
-     readonly property var barPieces: {
-         const carried = IrisPieces.carriedBy(Config.options?.iris?.bubbles, IrisStyle.structuralValue("bar.pieces", []))
--        for (const kind of root.absorbedPieces) if (!carried.includes(kind)) carried.push(kind)
-+        for (const kind of root.hposStatusPieces.concat(root.absorbedPieces)) if (!carried.includes(kind)) carried.push(kind)
-         if (root.auxiliary === "tray" && root.trayAppsFace && !root.floatsAlone("tray")
-                 && !root.floatingSlots.includes("utility") && !carried.includes("tray"))
-             carried.push("tray")
--        return carried.filter(kind => IrisPieces.extraIds.includes(kind) && IrisPieces.available(kind) && !root.pieceTaken(kind))
-+        return carried.filter(kind => IrisPieces.extraIds.includes(kind) && IrisPieces.available(kind) && (root.hposStatusPieces.includes(kind) || !root.pieceTaken(kind)))
-     }
-     readonly property real barPieceSize: Math.round(root.compactHeight - 10 * root.d)
-     readonly property real barPieceGap: Math.round(6 * root.d)
---- a/modules/iris/pieces/IrisPieces.qml
-+++ b/modules/iris/pieces/IrisPieces.qml
-@@ -1,6 +1,7 @@
- pragma Singleton
- 
- import QtQuick
-+import qs.modules.hpos.design
- import Quickshell
- import Quickshell.Io
- import Quickshell.Services.SystemTray
-@@ -218,7 +219,7 @@
-     readonly property var iconKinds: ["controls", "tools", "focus", "notifications", "bluetooth", "updates", "anime", "watching"]
-     readonly property var icons: Config.options?.iris?.pieces?.icons ?? []
-     function defaultGlyph(kind: string): string {
--        if (kind === "controls") return Network.wifiEnabled ? "wifi" : "tune"
-+        if (kind === "controls") return HposTokens.active ? "tune" : Network.wifiEnabled ? "wifi" : "tune"
-         if (kind === "tools") return "timer"
-         if (kind === "focus") return "bedtime"
-         if (kind === "notifications") return "notifications"
+diff --git a/modules/common/functions/ShellExec.qml b/modules/common/functions/ShellExec.qml
+index 0ebe4d4..6d1006a 100644
 --- a/modules/common/functions/ShellExec.qml
 +++ b/modules/common/functions/ShellExec.qml
-@@ -39,12 +39,41 @@
-         return root._fishAvailable === 1
+@@ -59,12 +59,41 @@ Singleton {
+         Quickshell.execDetached([Directories.inir, ...Array.from(args ?? []).map(String)])
      }
  
 +    // A private HP-OS session owns its compositor and bus environment.
@@ -865,10 +41,10 @@
 +            Quickshell.execDetached([...root.shellArgs(privateScript), "hpos-launch", workDir, ...argv])
 +            return
 +        }
-         // A transient scope, never a service. Launchers like zeditor and
-         // /usr/bin/code fork the real process and exit immediately; a service
-         // treats that first exit as the unit finishing and kills the rest of
-@@ -204,7 +233,7 @@
+ 
+         // The compositor (Niri or Umbriel) starts it, exactly as it starts a keybind's command: from the session's
+         // own environment (never the shell's Qt scaling, allocator or GPU policy), in the compositor's transient
+@@ -241,7 +270,7 @@ Singleton {
              fi
              exec xdg-open "$target"
          `
@@ -877,7 +53,7 @@
      }
  
      function execCmd(cmd: string, workingDirectory = ""): void {
-@@ -216,7 +245,7 @@
+@@ -253,7 +282,7 @@ Singleton {
              return
          }
  
@@ -886,7 +62,7 @@
      }
  
      function execFishOrBashOneLiner(fishCmd: string, bashCmd: string): void {
-@@ -230,7 +259,7 @@
+@@ -267,7 +296,7 @@ Singleton {
          }
  
          if (b.length === 0) return
@@ -895,24 +71,11 @@
      }
  
      function launchDesktopEntry(desktopId: string, description = ""): bool {
---- a/modules/background/desktopItems/DesktopItemDelegate.qml
-+++ b/modules/background/desktopItems/DesktopItemDelegate.qml
-@@ -475,6 +475,12 @@
-             }
-             if (!root._positionOverride)
-                 return
-+            // A plain click must not snap the icon away before the second click.
-+            if (Config.options?.panelFamily === "hpos"
-+                    && Math.abs(root.x - root._pressX) <= 1 && Math.abs(root.y - root._pressY) <= 1) {
-+                root._positionOverride = false
-+                return
-+            }
-             const pos = root._clampPosition(root.x, root.y)
-             root.x = pos.x
-             root.y = pos.y
+diff --git a/modules/common/widgets/SmartAppIcon.qml b/modules/common/widgets/SmartAppIcon.qml
+index ba2ea93..6180426 100644
 --- a/modules/common/widgets/SmartAppIcon.qml
 +++ b/modules/common/widgets/SmartAppIcon.qml
-@@ -35,7 +35,7 @@
+@@ -32,7 +32,7 @@ Item {
  
      // === Logic ===
      readonly property string resolvedSource: AppSearch.resolveIcon(root.icon, root.fallback)
@@ -921,28 +84,28 @@
      
      // Error handling state
      property bool _imageError: false
-@@ -44,8 +44,9 @@
+@@ -41,8 +41,9 @@ Item {
      Loader {
          anchors.fill: parent
          sourceComponent: {
 -            if (root._imageError) return fallbackKind
 -            if (root.isFileUrl) return imageKind
-+            if (root._imageError || (!root.useFluent && !root.icon.includes("/") && !Quickshell.hasThemeIcon(root.icon))) return fallbackKind
++            if (root._imageError || (!root.icon.includes("/") && !Quickshell.hasThemeIcon(root.icon))) return fallbackKind
 +            // Quickshell.iconPath returns an image-provider URL, not a KDE icon name.
-+            if (root.isImageSource && !root.useFluent && !root.monochrome) return imageKind
++            if (root.isImageSource && !root.monochrome) return imageKind
              return iconKind
          }
      }
-@@ -88,7 +89,7 @@
-                 return root.resolvedSource
-             }
+@@ -79,7 +80,7 @@ Item {
+         Kirigami.Icon {
+             source: root.resolvedSource
              
 -            fallback: root.resolvedSource // Falls back to system theme if file not found
 +            fallback: root.fallback // Never retry the same unresolved source.
              
              implicitWidth: root.iconSize
              implicitHeight: root.iconSize
-@@ -99,15 +100,18 @@
+@@ -90,15 +91,18 @@ Item {
          }
      }
      
@@ -968,3 +131,955 @@
          }
      }
  }
+diff --git a/modules/iris/bar/IrisBar.qml b/modules/iris/bar/IrisBar.qml
+index f68aa4b..b17189c 100644
+--- a/modules/iris/bar/IrisBar.qml
++++ b/modules/iris/bar/IrisBar.qml
+@@ -20,6 +20,7 @@ import qs.modules.iris.dock
+ import qs.modules.iris.notificationPopup
+ import qs.modules.iris.palette
+ import qs.modules.iris.wallpaper
++import qs.modules.hpos.design
+ import qs.modules.iris.style
+ import qs.modules.iris.components as IrisParts
+ import qs.modules.iris.pieces
+@@ -1106,6 +1107,7 @@ Scope {
+                     Region { item: islandEdgeStrip.armed ? islandEdgeStrip : null }
+                     Region { item: islandReach.armed ? islandReach : null }
+                     Region { item: dockLoader.item && !dockLoader.item.inputOff ? dockLoader.item.hitItem : null }
++                    Region { item: dockLoader.item?.assistantHitItem?.visible ? dockLoader.item.assistantHitItem : null }
+                     Region {
+                         readonly property var rect: editLoader.item?.hitRect ?? null
+                         x: rect?.x ?? 0
+@@ -1337,7 +1339,7 @@ Scope {
+                         // One source that fails gives a hole, never the whole field: its own error is already in the log.
+                         .filter(shape => shape)
+                     const bodies = hung.filter(shape => shape.joins === "island")
+-                    const island = barWindow.islandTucked ? [] : (islandLoader.item?.fieldShapes ?? []).map(shape => {
++                    const island = (barWindow.islandTucked || (HposTokens.active && windowLoader.loadedBottom && !(islandLoader.item?.expanded ?? false))) ? [] : (islandLoader.item?.fieldShapes ?? []).map(shape => {
+                         if (!shape.satellite) return shape
+                         const reach = IrisStyle.fuse
+                         const body = bodies.find(b => shape.x < b.x + b.width + reach && shape.x + shape.width > b.x - reach
+@@ -1524,6 +1526,9 @@ Scope {
+                     asynchronous: true
+                     sourceComponent: IrisDock {
+                         screen: barWindow.screen
++                        statusRect: islandLoader.active && islandLoader.visible
++                            ? Qt.rect(islandInput.x, islandInput.y, islandInput.width, islandInput.height)
++                            : Qt.rect(0, 0, 0, 0)
+                         onPieceActivated: (slot, kind, rect) => stage.activate(slot, kind, rect)
+                         onPieceMenuRequested: (slot, kind, rect, menu) => {
+                             menu.model = stage.pieceMenu(slot, kind, rect)
+diff --git a/modules/iris/bar/IrisIsland.qml b/modules/iris/bar/IrisIsland.qml
+index 6031a11..1cd5ea3 100644
+--- a/modules/iris/bar/IrisIsland.qml
++++ b/modules/iris/bar/IrisIsland.qml
+@@ -1,6 +1,7 @@
+ pragma ComponentBehavior: Bound
+ 
+ import QtQuick
++import qs.modules.hpos.design
+ import QtQuick.Effects
+ import QtQuick.Layouts
+ import QtQuick.Shapes
+@@ -1015,13 +1016,14 @@ Item {
+         if (root.rightSatelliteRest && IrisStyle.cluster && root.trailingKind === kind) return true
+         return root.leftSatelliteRest && kind === "media" && root.leftKind === "media"
+     }
++    readonly property var hposStatusPieces: HposTokens.active ? ["network", "sound", "controls"] : []
+     readonly property var barPieces: {
+         const carried = IrisPieces.carriedBy(Config.options?.iris?.bubbles, IrisStyle.structuralValue("bar.pieces", []))
+-        for (const kind of root.absorbedPieces) if (!carried.includes(kind)) carried.push(kind)
++        for (const kind of root.hposStatusPieces.concat(root.absorbedPieces)) if (!carried.includes(kind)) carried.push(kind)
+         if (root.auxiliary === "tray" && root.trayAppsFace && !root.floatsAlone("tray")
+                 && !root.floatingSlots.includes("utility") && !carried.includes("tray"))
+             carried.push("tray")
+-        return carried.filter(kind => IrisPieces.extraIds.includes(kind) && IrisPieces.available(kind) && !root.pieceTaken(kind))
++        return carried.filter(kind => IrisPieces.extraIds.includes(kind) && IrisPieces.available(kind) && (root.hposStatusPieces.includes(kind) || !root.pieceTaken(kind)))
+     }
+     readonly property real barPieceSize: Math.round(root.compactHeight - 10 * root.d)
+     readonly property real barPieceGap: Math.round(6 * root.d)
+diff --git a/modules/iris/components/IrisGlassEdge.qml b/modules/iris/components/IrisGlassEdge.qml
+index d2f20dc..ac16625 100644
+--- a/modules/iris/components/IrisGlassEdge.qml
++++ b/modules/iris/components/IrisGlassEdge.qml
+@@ -10,7 +10,7 @@ ShaderEffect {
+     id: root
+     property real radius: 0
+     readonly property real lineWidth: IrisStyle.edgeWidth * IrisStyle.devicePx
+-    readonly property bool shown: IrisStyle.glassEdgeLight > 0 || IrisStyle.glassEdgeLine > 0
++    readonly property bool shown: IrisStyle.hposFullEffects && (IrisStyle.glassEdgeLight > 0 || IrisStyle.glassEdgeLine > 0)
+     visible: root.shown
+ 
+     blending: true
+diff --git a/modules/iris/components/IrisLightWash.qml b/modules/iris/components/IrisLightWash.qml
+index 77598b6..f20940e 100644
+--- a/modules/iris/components/IrisLightWash.qml
++++ b/modules/iris/components/IrisLightWash.qml
+@@ -18,7 +18,7 @@ Item {
+     readonly property real extent: Math.max(1, root.across ? root.width : root.height)
+     readonly property real fall: Math.min(0.7, Math.max(0.12, Math.max(IrisStyle.lightReach, 1.5 * root.shapeRadius) / root.extent))
+ 
+-    visible: IrisStyle.auraStrength > 0 && root.light.a > 0
++    visible: IrisStyle.hposFullEffects && IrisStyle.auraStrength > 0 && root.light.a > 0
+     opacity: root.presence * Math.min(1, IrisStyle.tweak("lightReach", 0.5, 3))
+ 
+     // A shader rather than a Rectangle gradient: the same three stops, dithered, so the long faint ramp does not band.
+diff --git a/modules/iris/components/IrisMorphSurface.qml b/modules/iris/components/IrisMorphSurface.qml
+index 0af01b0..a920016 100644
+--- a/modules/iris/components/IrisMorphSurface.qml
++++ b/modules/iris/components/IrisMorphSurface.qml
+@@ -8,6 +8,7 @@ import qs.modules.common
+ import qs.modules.common.functions
+ import qs.modules.iris.frame
+ import qs.modules.iris.style
++import qs.modules.hpos.design
+ import qs.modules.iris.field as Field
+ import qs.modules.iris.state
+ 
+@@ -350,6 +351,7 @@ Item {
+         Field.IrisField {
+             anchors.fill: parent
+             framed: false
++            materialThickness: IrisStyle.hposThickness(root.motionSurface)
+             compositorAllowed: root.blurs
+             sceneOrigin: {
+                 void (root.x + root.y + (root.parent?.x ?? 0) + (root.parent?.y ?? 0))
+@@ -384,7 +386,7 @@ Item {
+         bottomLeftRadius: chassis.corners.bl
+         bottomRightRadius: chassis.corners.br
+         color: root.material === "field" ? IrisStyle.bodyClip
+-            : root.material === "compositor" ? root.energised(IrisStyle.placeSurface) : root.color
++            : root.material === "compositor" ? root.energised(HposTokens.active ? IrisStyle.hposSurface(root.motionSurface) : IrisStyle.placeSurface) : root.color
+         // Visible from the request: forceActiveFocus() is ignored on invisible subtrees.
+         visible: root.open || root.presentation > 0
+         opacity: root.warming ? root.warmth : root.armed || root.presentation > 0 ? root.emergence : 0
+@@ -393,6 +395,7 @@ Item {
+             anchors.fill: parent
+             active: root.material === "wallpaper"
+             sourceComponent: IrisGlassPane {
++                tint: HposTokens.active ? IrisStyle.hposSurface(root.motionSurface) : IrisStyle.placeSurface
+                 sceneOffset: {
+                     void (root.x + root.y + chassis.x + chassis.y + (root.parent?.x ?? 0) + (root.parent?.y ?? 0))
+                     return chassis.mapToItem(root.QsWindow.window?.contentItem, 0, 0)
+diff --git a/modules/iris/components/IrisSurface.qml b/modules/iris/components/IrisSurface.qml
+index c6f2988..8e82907 100644
+--- a/modules/iris/components/IrisSurface.qml
++++ b/modules/iris/components/IrisSurface.qml
+@@ -1,16 +1,19 @@
+ pragma ComponentBehavior: Bound
+ 
+ import QtQuick
++import QtQuick.Effects
+ import Quickshell
+ import qs.modules.common
+ import qs.modules.common.widgets
+ import qs.modules.iris.field
+ import qs.modules.iris.style
++import qs.modules.hpos.design
+ 
+ PanelSurface {
+     id: root
+ 
+     property bool raised: false
++    property string materialThickness: root.raised ? "ULTRA_THICK" : "REGULAR"
+     property bool quiet: false
+     property real radius: IrisStyle.radius
+     property bool notchTop: false
+@@ -26,6 +29,16 @@ PanelSurface {
+     borderWidthOverride: 1
+     clipContent: false
+ 
++    RectangularShadow {
++        anchors.fill: parent
++        z: -2
++        visible: HposTokens.active && IrisStyle.hposFullEffects && !root.quiet
++        radius: root.radius
++        blur: HposTokens.recipe(root.materialThickness).elevation * 2
++        offset.y: HposTokens.recipe(root.materialThickness).elevation / 3
++        color: HposTokens.dark ? "#50000000" : "#180b203d"
++    }
++
+     Rectangle {
+         anchors.fill: parent
+         z: -1
+@@ -35,7 +48,9 @@ PanelSurface {
+         topRightRadius: root.notchTop ? 0 : radius
+         bottomLeftRadius: root.notchBottom ? 0 : radius
+         bottomRightRadius: root.notchBottom ? 0 : radius
+-        color: IrisStyle.surface
++        color: HposTokens.active ? HposTokens.surface : IrisStyle.surface
++        border.width: HposTokens.active ? 1 : 0
++        border.color: HposTokens.active ? HposTokens.outline : "transparent"
+         antialiasing: true
+     }
+ 
+diff --git a/modules/iris/components/IrisText.qml b/modules/iris/components/IrisText.qml
+index b3d4234..9000436 100644
+--- a/modules/iris/components/IrisText.qml
++++ b/modules/iris/components/IrisText.qml
+@@ -2,6 +2,7 @@ import QtQuick
+ import QtQuick.Layouts
+ import qs.modules.common.widgets
+ import qs.modules.iris.style
++import qs.modules.hpos.design
+ 
+ StyledText {
+     id: root
+@@ -53,7 +54,7 @@ StyledText {
+     font.letterSpacing: root.labelVoice ? IrisStyle.labelTracking(root.voiceSize)
+         : root.dotVoice ? IrisStyle.dotTracking(root.voiceSize)
+         : IrisStyle.tracking(root.voiceSize)
+-    font.variableAxes: ({})
++    font.variableAxes: HposTokens.active ? ({ "wght": IrisStyle.weight(role === IrisText.Title ? Font.DemiBold : role === IrisText.Display || role === IrisText.Metric || role === IrisText.Dot ? Font.Bold : role === IrisText.Name || root.labelRole ? Font.Medium : Font.Normal) }) : ({})
+     // Whole-pixel size: a text's fractional natural size puts every neighbour after it off the pixel grid.
+     width: Math.ceil(implicitWidth)
+     height: root.wrapMode === Text.NoWrap ? Math.ceil(root.implicitHeight) : root.implicitHeight
+diff --git a/modules/iris/dock/IrisDock.qml b/modules/iris/dock/IrisDock.qml
+index 718aef5..7d23b0e 100644
+--- a/modules/iris/dock/IrisDock.qml
++++ b/modules/iris/dock/IrisDock.qml
+@@ -12,6 +12,8 @@ import qs.modules.common.functions
+ import qs.modules.common.widgets
+ import qs.modules.iris.frame
+ import qs.modules.iris.style
++import qs.modules.hpos.design
++import qs.modules.hpos.launcher
+ import qs.modules.iris.components
+ import qs.modules.iris.pieces
+ import qs.modules.iris.state
+@@ -21,12 +23,24 @@ Item {
+     // The place a look is worn by (`iris.appearance.places.dock`).
+     readonly property string irisPlace: "dock"
+     property var screen: null
++    property rect statusRect: Qt.rect(0, 0, 0, 0)
+     anchors.fill: parent
+     readonly property bool showLauncher: Config.options?.iris?.dock?.launcher ?? true
+     readonly property var options: Config.options?.iris?.dock ?? ({})
+     readonly property real d: IrisStyle.density
+-    readonly property real iconSize: root.rail ? IrisFrame.railIcon
+-        : Math.max(28, Math.min(64, Number(root.options?.iconSize ?? 40))) * root.d
++    // PC reference: edge-to-edge 80vp taskbar, 48vp icons, 64vp pitch.
++    readonly property bool hposTaskbar: HposTokens.active && root.atBottom
++    readonly property real hposTaskbarHeight: (Math.max(28, Math.min(64, Number(root.options?.iconSize ?? 48))) + 32) * root.d
++    readonly property real iconSize: {
++        if (root.rail) return IrisFrame.railIcon
++        const requested = Math.max(28, Math.min(64, Number(root.options?.iconSize ?? 40))) * root.d
++        if (!root.hposTaskbar) return requested
++        // Leave the fixed left control and the live tray reachable on small outputs.
++        const apps = root.ordered.filter(e => e.appId !== "SEPARATOR").length + (root.showLauncher ? 1 : 0) + root.pieces.length
++        const separators = root.ordered.filter(e => e.appId === "SEPARATOR").length + (root.pieces.length > 0 ? 1 : 0)
++        const available = (root.screen?.width ?? root.width) - root.statusRect.width - 120 * root.d
++        return Math.max(28 * root.d, Math.min(requested, (available - 16 * root.d - separators * 15 * root.d) / Math.max(1, apps) - 16 * root.d))
++    }
+     readonly property string edge: IrisFrame.dockEdge
+     readonly property bool atTop: root.edge === "top"
+     readonly property bool atBottom: root.edge === "bottom"
+@@ -56,7 +70,7 @@ Item {
+     readonly property bool revealOnEmpty: root.options?.revealOnEmpty ?? true
+     readonly property var entries: {
+         const list = root.trimmed(root.ordered)
+-        if (root.showLauncher && list.length > 0) list.unshift({ appId: "SEPARATOR" })
++        if (root.showLauncher && !root.hposTaskbar && list.length > 0) list.unshift({ appId: "SEPARATOR" })
+         return list
+     }
+     function trimmed(list: var): var {
+@@ -88,7 +102,7 @@ Item {
+         return out
+     }
+     function centreIn(ids: var, appId: string): real {
+-        let x = root.showLauncher ? root.slotWidth + root.separatorWidth + 2 * root.slotSpacing : 0
++        let x = root.showLauncher ? root.slotWidth + (root.hposTaskbar ? root.slotSpacing : root.separatorWidth + 2 * root.slotSpacing) : 0
+         for (const id of root.trimmed(ids)) {
+             const w = id === "SEPARATOR" ? root.separatorWidth : root.slotWidth
+             if (id === appId) return x + w / 2
+@@ -207,7 +221,7 @@ Item {
+         function onSidebarRightOpenChanged(): void { if (GlobalStates.sidebarRightOpen) root.seenAllAt = Date.now() }
+         function onControlPanelOpenChanged(): void { if (GlobalStates.controlPanelOpen) root.seenAllAt = Date.now() }
+     }
+-    readonly property real slotWidth: root.iconSize + 10 * root.d
++    readonly property real slotWidth: root.iconSize + (root.hposTaskbar ? 14 : 10) * root.d
+     // Where the rail's first slot and its gear stand from the screen's ends: past the frame's line, a breath in.
+     readonly property real railHead: Math.round(IrisFrame.band + 8 * root.d)
+     readonly property bool railCentred: String(IrisFrame.surround?.railApps ?? "top") === "centre"
+@@ -232,6 +246,7 @@ Item {
+     readonly property alias overFullscreen: window.overFullscreen
+     readonly property alias inputOff: window.inputOff
+     readonly property alias hitItem: hitArea
++    readonly property alias assistantHitItem: hposSearch
+     readonly property alias bodyShape: window.bodyShape
+     readonly property alias editShapes: window.editShapes
+     // Customize selects the Dock first and what is in it second, as a design tool enters a group: a click on an app
+@@ -295,11 +310,18 @@ Item {
+                 }
+             }
+             readonly property bool menuOpen: window.menuApp !== null
+-            readonly property real dockHeight: root.iconSize + 18 * root.d
++            readonly property real dockHeight: root.hposTaskbar ? root.hposTaskbarHeight : root.iconSize + 18 * root.d
+             // Notch: the body rests on the band's inner line and melts into it.
+             // Plain: it floats, keeping its own air above the band.
+             readonly property real bodyAir: root.notch ? 0 : 10 * root.d
+-            readonly property real edgeGap: IrisFrame.band + window.bodyAir
++            readonly property real edgeGap: root.hposTaskbar ? 0 : IrisFrame.band + window.bodyAir
++            readonly property var hposPlacement: HposTokens.active && root.atBottom
++                && IrisFrame.islandEdge === root.edge
++                ? IrisFrame.hposDockPlacement(window.width, dock.width,
++                    root.height - window.edgeGap - window.dockHeight, window.dockHeight,
++                    root.statusRect, 12 * root.d)
++                : ({ x: (window.width - dock.width) / 2, lift: 0 })
++            readonly property real hposLift: window.revealed ? window.hposPlacement.lift : 0
+             readonly property real headroom: root.magnify ? root.iconSize * root.magnifyGain + 30 * root.d : 30 * root.d
+             readonly property string material: {
+                 const chosen = String(root.options?.material ?? "inherit")
+@@ -383,8 +405,8 @@ Item {
+                     : Math.max(2, window.dockHeight + window.edgeOffset
+                         + (root.magnify && !window.menuOpen ? root.iconSize * root.magnifyGain + 4 * root.d : 0))
+                 readonly property real span: (root.vertical ? dock.height : dock.width) + (window.revealed ? 0 : 40 * root.d)
+-                x: root.vertical ? (root.atLeft ? 0 : window.width - hitArea.depth) : Math.round((window.width - hitArea.span) / 2)
+-                y: root.vertical ? Math.round((window.height - hitArea.span) / 2) : (root.atTop ? 0 : window.height - hitArea.depth)
++                x: root.vertical ? (root.atLeft ? 0 : window.width - hitArea.depth) : Math.round(dock.x + (dock.width - hitArea.span) / 2)
++                y: root.vertical ? Math.round((window.height - hitArea.span) / 2) : (root.atTop ? 0 : window.height - hitArea.depth - window.hposLift)
+                 width: root.vertical ? hitArea.depth : hitArea.span
+                 height: root.vertical ? hitArea.span : hitArea.depth
+             }
+@@ -407,7 +429,7 @@ Item {
+                 if (window.menuOpen) return window.frozenSlotX
+                 if (!root.magnify || !window.pointerOnDock || !window.revealed || root.slideApp.length > 0) return null
+                 const x = root.vertical ? windowHover.point.position.y - (window.height - dock.baseWidth) / 2
+-                    : windowHover.point.position.x - (window.width - dock.baseWidth) / 2
++                    : windowHover.point.position.x - dock.x - (dock.width - dock.baseWidth) / 2
+                 if (x < -root.slotWidth || x > dock.baseWidth + root.slotWidth) return null
+                 return x - dock.padding
+             }
+@@ -471,11 +493,11 @@ Item {
+                         radius: 0, paints: true, fuse: IrisStyle.fuseDeep, id: "dockEdge", glass: window.bodyGlass })
+                 }
+                 out.push({
+-                    x: Math.round(p.x + (root.atLeft ? -attached : 0)),
+-                    y: Math.round(p.y + window.screenOffsetY + (root.atTop ? -attached : 0)),
+-                    width: Math.round(dock.width + (root.vertical ? attached : 0)),
++                    x: root.hposTaskbar ? 0 : Math.round(p.x + (root.atLeft ? -attached : 0)),
++                    y: root.hposTaskbar ? screenH - window.dockHeight : Math.round(p.y + window.screenOffsetY + (root.atTop ? -attached : 0)),
++                    width: root.hposTaskbar ? screenW : Math.round(dock.width + (root.vertical ? attached : 0)),
+                     height: Math.round(dock.height + (root.vertical ? 0 : attached)),
+-                    radius: dock.radius, paints: true,
++                    radius: root.hposTaskbar ? 0 : dock.radius, paints: true,
+                     fuse: root.rail ? IrisFrame.railFuse
+                         : root.notch ? Math.round(IrisStyle.fuseEdge * window.notchReveal) : IrisStyle.fuse,
+                     id: "dock", joins: !root.notch ? "" : IrisFrame.framed ? "frame" : "dockEdge", glass: window.bodyGlass
+@@ -507,12 +529,34 @@ Item {
+                 IrisState.dockBody = bodies
+             }
+ 
++            Item {
++                id: hposSearch
++                visible: root.hposTaskbar && window.revealed
++                enabled: visible
++                x: 18 * root.d
++                y: window.height - window.dockHeight
++                width: 52 * root.d
++                height: window.dockHeight
++                Image {
++                    anchors.centerIn: parent
++                    width: 50 * root.d
++                    height: width
++                    source: Qt.resolvedUrl("../../../assets/larp/hmglow.png")
++                    sourceSize: Qt.size(128, 128)
++                    opacity: hposSearchHover.hovered ? 1 : 0.86
++                }
++                HoverHandler { id: hposSearchHover; cursorShape: Qt.PointingHandCursor }
++                TapHandler { onTapped: HposStartState.toggle() }
++                Accessible.role: Accessible.Button
++                Accessible.name: Translation.tr("Start")
++            }
++
+             readonly property real notchReveal: Math.max(0, Math.min(1, (window.edgeOffset + window.dockHeight) / window.dockHeight))
+             IrisSurface {
+                 id: dock
+                 // The ends give the first and last hover plate room to sit concentric with the Dock's end curve:
+                 // a plate of radius r starts R − r from an end of radius R (nothing changes on a tight Dock).
+-                readonly property real padding: Math.max(8 * root.d,
++                readonly property real padding: root.hposTaskbar ? 8 * root.d : Math.max(8 * root.d,
+                     dock.radius - IrisStyle.tileRadius(root.plateSize) - (root.slotWidth - root.plateSize) / 2)
+                 readonly property real baseWidth: (window.baseCenters.length > 0
+                     ? window.baseCenters[window.baseCenters.length - 1] + root.slotWidth / 2 : 0) + dock.padding * 2
+@@ -528,13 +572,13 @@ Item {
+                     NumberAnimation { duration: IrisStyle.morphDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: IrisStyle.moveCurve }
+                 }
+                 x: root.vertical ? (root.atLeft ? window.edgeOffset : window.width - width - window.edgeOffset)
+-                    : Math.round((window.width - width) / 2)
++                    : Math.round(window.hposPlacement.x)
+                 y: root.rail ? 0 : root.vertical ? Math.round((window.height - height) / 2)
+-                    : root.atTop ? window.edgeOffset : window.height - height - window.edgeOffset
++                    : root.atTop ? window.edgeOffset : window.height - height - window.edgeOffset - window.hposLift
+                 // Across the Dock on either axis; read from the band, not its own size, so a flip of edge
+                 // (bottom to the rail) never loops through radius and padding.
+                 readonly property real thickness: window.dockHeight
+-                radius: root.rail ? 0 : IrisStyle.profileRadius(IrisStyle.bodyProfile(IrisStyle.dockShape, root.notch), dock.thickness)
++                radius: root.rail || root.hposTaskbar ? 0 : IrisStyle.profileRadius(IrisStyle.bodyProfile(IrisStyle.dockShape, root.notch), dock.thickness)
+                 quiet: true
+                 opacity: window.revealed || window.edgeOffset > -window.dockHeight ? 1 : 0
+ 
+@@ -608,7 +652,8 @@ Item {
+                             ? IrisFrame.wallOn("left") / 2 - dock.x - 4 * root.d - root.plateSize / 2
+                             : window.width - IrisFrame.wallOn("right") / 2 - dock.x - width + 4 * root.d + root.plateSize / 2)
+                         : root.vertical ? (root.atLeft ? Math.round(4 * root.d) : parent.width - width - Math.round(4 * root.d)) : dock.padding
+-                    y: root.rail ? (root.railCentred ? Math.max(root.railHead, Math.round((dock.height - height) / 2)) : root.railHead)
++                    y: root.hposTaskbar ? Math.round((parent.height - height) / 2 + 2 * root.d)
++                        : root.rail ? (root.railCentred ? Math.max(root.railHead, Math.round((dock.height - height) / 2)) : root.railHead)
+                         : root.vertical ? dock.padding : (root.atTop ? Math.round(4 * root.d) : parent.height - height - Math.round(4 * root.d))
+                     spacing: root.slotSpacing
+                     move: Transition {
+@@ -676,21 +721,27 @@ Item {
+                             Item {
+                                 id: launcherGlyph
+                                 readonly property int shift: launcherSkin.item?.shift ?? 0
+-                                x: root.edgeX(parent.width, width, 7 * root.d + (root.iconSize - root.iconSize * 0.9) / 2) + launcherGlyph.shift
+-                                y: root.edgeY(parent.height, height, 7 * root.d + (root.iconSize - root.iconSize * 0.9) / 2) + launcherGlyph.shift
+-                                width: Math.round(root.iconSize * 0.9 * launcherSlot.iconScale * (launcherArea.pressed && !launcherSkin.active ? IrisStyle.pressScale(0.92) : 1))
++                                Image {
++                                    anchors.fill: parent
++                                    visible: root.hposTaskbar
++                                    source: Qt.resolvedUrl("../../../assets/hpos-app-center.svg")
++                                    sourceSize: Qt.size(96, 96)
++                                }
++                                x: root.edgeX(parent.width, width, 7 * root.d + (root.iconSize - root.iconSize * (root.hposTaskbar ? 1 : 0.9)) / 2) + launcherGlyph.shift
++                                y: root.edgeY(parent.height, height, 7 * root.d + (root.iconSize - root.iconSize * (root.hposTaskbar ? 1 : 0.9)) / 2) + launcherGlyph.shift
++                                width: Math.round(root.iconSize * (root.hposTaskbar ? 1 : 0.9) * launcherSlot.iconScale * (launcherArea.pressed && !launcherSkin.active ? IrisStyle.pressScale(0.92) : 1))
+                                 height: width
+                                 // A Design with its own insignia (AIRISU's kamon) opens the apps from it: the dock wears the mark.
+                                 IrisMark {
+                                     anchors.centerIn: parent
+-                                    visible: !window.spotlightHere && IrisDesign.has("insignia")
++                                    visible: !root.hposTaskbar && !window.spotlightHere && IrisDesign.has("insignia")
+                                     implicitSize: launcherGlyph.width * 0.92
+                                     color: IrisStyle.accent
+                                 }
+                                 Grid {
+                                     id: launcherDots
+                                     anchors.centerIn: parent
+-                                    visible: !window.spotlightHere && !IrisDesign.has("insignia")
++                                    visible: !root.hposTaskbar && !window.spotlightHere && !IrisDesign.has("insignia")
+                                     readonly property real dot: Math.max(3, Math.round(launcherGlyph.width * 0.11))
+                                     columns: 3
+                                     spacing: Math.round(launcherGlyph.width * 0.1)
+@@ -707,7 +758,7 @@ Item {
+                                 }
+                                 MaterialSymbol {
+                                     anchors.centerIn: parent
+-                                    visible: window.spotlightHere
++                                    visible: !root.hposTaskbar && window.spotlightHere
+                                     text: "close"
+                                     iconSize: launcherGlyph.width * 0.5
+                                     color: IrisStyle.text
+@@ -822,10 +873,10 @@ Item {
+ 
+                                 SequentialAnimation {
+                                     id: launchBounce
+-                                    loops: 2
++                                    loops: root.hposTaskbar ? 1 : 2
+                                     // A hop under gravity: slowing up, speeding down, and no ball-bounce on landing.
+-                                    NumberAnimation { target: appSlot; property: "lift"; to: 14 * root.d; duration: IrisStyle.duration(240); easing.type: Easing.OutQuad }
+-                                    NumberAnimation { target: appSlot; property: "lift"; to: 0; duration: IrisStyle.duration(240); easing.type: Easing.InQuad }
++                                    NumberAnimation { target: appSlot; property: "lift"; to: (root.hposTaskbar ? 5 : 14) * root.d; duration: IrisStyle.duration(root.hposTaskbar ? 120 : 240); easing.type: Easing.OutQuad }
++                                    NumberAnimation { target: appSlot; property: "lift"; to: 0; duration: IrisStyle.duration(root.hposTaskbar ? 120 : 240); easing.type: Easing.InQuad }
+                                 }
+ 
+                                 HoverPlate {
+@@ -987,18 +1038,18 @@ Item {
+                                     readonly property bool urgent: root.appUrgent(entry.app)
+                                     x: Math.round(root.atLeft ? 0 : root.atRight ? appSlot.width - width
+                                         : appButton.iconCentreInSlot.x - width / 2)
+-                                    y: Math.round(root.atTop ? 0 : root.atBottom ? appSlot.height - height
++                                    y: Math.round(root.atTop ? 0 : root.atBottom ? appSlot.height - height + (root.hposTaskbar ? 5 * root.d : 0)
+                                         : appButton.iconCentreInSlot.y - height / 2)
+                                     spacing: Math.max(1, Math.round(2.5 * root.d))
+                                     visible: windows > 0
+                                     Repeater {
+-                                        model: indicators.windows
++                                        model: root.hposTaskbar ? Math.min(1, indicators.windows) : indicators.windows
+                                         IrisPulse {
+                                             id: indicator
+                                             required property int index
+-                                            readonly property bool lead: indicator.index === indicators.focusedIndex
++                                            readonly property bool lead: root.hposTaskbar ? appSlot.focused : indicator.index === indicators.focusedIndex
+                                             readonly property real dot: 2 * Math.max(1, Math.round(2 * root.d))
+-                                            property real along: indicator.lead ? 2 * Math.round(6 * root.d) : indicator.dot
++                                            property real along: !root.hposTaskbar && indicator.lead ? 2 * Math.round(6 * root.d) : indicator.dot
+                                             height: root.vertical ? Math.round(indicator.along) : indicator.dot
+                                             width: root.vertical ? indicator.dot : Math.round(indicator.along)
+                                             // A plate Design (AIRISU) cuts them square and lights the focused window in the seal:
+diff --git a/modules/iris/field/IrisField.qml b/modules/iris/field/IrisField.qml
+index b5a2fc1..06ab6db 100644
+--- a/modules/iris/field/IrisField.qml
++++ b/modules/iris/field/IrisField.qml
+@@ -5,12 +5,14 @@ import Quickshell
+ import qs.services
+ import qs.modules.common
+ import qs.modules.iris.style
++import qs.modules.hpos.design
+ import qs.modules.iris.frame
+ 
+ Item {
+     id: root
+ 
+     property var shapes: []
++    property string materialThickness: IrisStyle.hposFieldThickness(root.shapes)
+     property color tint: IrisStyle.bodySurface
+     property color rim: IrisStyle.rim
+     property real rimWidth: IrisStyle.edgeWidth
+@@ -401,7 +403,7 @@ Item {
+         readonly property vector4d link19: pass.packed.link[19]
+         readonly property bool backdropReady: root.backdropSource?.ready ?? false
+         readonly property vector4d glass: Qt.vector4d(pass.backdropReady ? 1 : 0, root.framed ? root.frameGlass : 0,
+-            IrisStyle.glassTint, IrisStyle.glassLip)
++            (HposTokens.active ? IrisStyle.hposAlpha(root.materialThickness) : IrisStyle.glassTint), IrisStyle.glassLip)
+         readonly property vector4d edgeWave: root.edgeWave
+         readonly property vector4d waveClock: Qt.vector4d(root.waveClock, 0, 0, 0)
+         readonly property vector4d frameLight: Qt.vector4d(root.frameMusicAppearance, root.frameMusicLevel,
+diff --git a/modules/iris/field/IrisGlassSource.qml b/modules/iris/field/IrisGlassSource.qml
+index c52ddbf..778ad5b 100644
+--- a/modules/iris/field/IrisGlassSource.qml
++++ b/modules/iris/field/IrisGlassSource.qml
+@@ -26,7 +26,7 @@ Item {
+     opacity: 0
+ 
+     // A light blur keeps more of the picture than half of it holds.
+-    readonly property int grain: IrisStyle.liquidGlass && IrisStyle.glassBlurMax < 8 ? 1 : 2
++    readonly property int grain: !IrisStyle.hposFullEffects ? 4 : IrisStyle.liquidGlass && IrisStyle.glassBlurMax < 8 ? 1 : 2
+     readonly property size kept: Qt.size(Math.max(1, Math.round(root.width / root.grain)), Math.max(1, Math.round(root.height / root.grain)))
+ 
+     IrisWallpaperView {
+diff --git a/modules/iris/frame/IrisFrame.qml b/modules/iris/frame/IrisFrame.qml
+index 5cc2ad5..5614d83 100644
+--- a/modules/iris/frame/IrisFrame.qml
++++ b/modules/iris/frame/IrisFrame.qml
+@@ -4,11 +4,31 @@ import QtQuick
+ import Quickshell
+ import qs.modules.common
+ import qs.modules.iris.style
++import qs.modules.hpos.design
+ import qs.services
+ 
+ QtObject {
+     id: root
+ 
++    // Status geometry is output-local. Keep the centered position until rectangles intersect.
++    // A second row preserves usable app targets when neither horizontal interval fits.
++    function hposDockPlacement(screenWidth: real, dockWidth: real, dockY: real, dockHeight: real, status: var, gap: real): var {
++        const margin = Math.min(gap, Math.max(0, (screenWidth - dockWidth) / 2))
++        const center = Math.max(margin, (screenWidth - dockWidth) / 2)
++        if (!status || status.width <= 0 || status.height <= 0
++            || dockY + dockHeight <= status.y - gap || dockY >= status.y + status.height + gap)
++            return { x: center, lift: 0 }
++        if (center + dockWidth <= status.x - gap || center >= status.x + status.width + gap)
++            return { x: center, lift: 0 }
++        const left = status.x - gap - margin
++        const rightStart = status.x + status.width + gap
++        const right = screenWidth - margin - rightStart
++        if (left >= dockWidth && (left >= right || right < dockWidth))
++            return { x: Math.min(center, status.x - gap - dockWidth), lift: 0 }
++        if (right >= dockWidth) return { x: Math.max(center, rightStart), lift: 0 }
++        return { x: center, lift: Math.max(0, dockY + dockHeight - status.y + gap) }
++    }
++
+     readonly property var bar: Config.options?.iris?.bar ?? ({})
+     readonly property var dock: Config.options?.iris?.dock ?? ({})
+     readonly property var surround: Config.options?.iris?.surround ?? ({})
+@@ -106,6 +126,7 @@ QtObject {
+         return 18 * root.d * Math.max(0.5, Math.min(3, Number(root.surround?.musicStrength ?? 160) / 100))
+     }
+     function safeInset(edge: string, screen: string): real { return root.insetOn(edge, screen) + root.musicReach(edge) }
++    function safeClear(edge: string, screen = ""): real { return (screen.length > 0 ? root.insetOn(edge, screen) : root.inset(edge)) + root.musicReach(edge) }
+     readonly property int musicAppearanceCode: ({ sculpted: 0, etched: 1, satin: 2 })[String(root.surround?.musicAppearance ?? "etched")] ?? 1
+     readonly property color musicInk: {
+         const colour = String(root.surround?.musicColour ?? "pearl")
+@@ -116,7 +137,7 @@ QtObject {
+     readonly property real musicLight: Math.max(0, Math.min(1, Number(root.surround?.musicLight ?? 35) / 100))
+     readonly property real musicLightWidth: Math.max(1, Math.min(18, Number(root.surround?.musicLightWidth ?? 5))) * root.d
+ 
+-    readonly property bool framed: Boolean(root.surround?.enable ?? false)
++    readonly property bool framed: !HposTokens.active && Boolean(root.surround?.enable ?? false)
+     // Holo: the frame's own spectral light, drawn by the field over the band's material whatever it is (glass, solid, flat).
+     readonly property bool holo: root.framed && String(root.surround?.style ?? "plain") === "holo"
+     readonly property real holoLight: root.holo ? Math.max(0, Math.min(1, Number(root.surround?.holoLight ?? 45) / 100)) : 0
+@@ -150,7 +171,7 @@ QtObject {
+     readonly property string dockEdge: {
+         if (root.rail) return root.railEdge
+         const wanted = String(root.dock?.position ?? "auto")
+-        return root.edges.includes(wanted) && wanted !== root.islandEdge ? wanted : root.opposite(root.islandEdge)
++        return root.edges.includes(wanted) && (HposTokens.active || wanted !== root.islandEdge) ? wanted : root.opposite(root.islandEdge)
+     }
+     readonly property string wantedIsland: String(root.bar?.position ?? "top")
+     readonly property string wantedDock: String(root.dock?.position ?? "auto")
+@@ -158,13 +179,13 @@ QtObject {
+     property string settledDock: ""
+     Component.onCompleted: { root.settledIsland = root.islandEdge; root.settledDock = root.dockEdge }
+     onWantedIslandChanged: {
+-        if (root.edges.includes(root.wantedIsland) && root.wantedIsland === root.wantedDock
++        if (!HposTokens.active && root.edges.includes(root.wantedIsland) && root.wantedIsland === root.wantedDock
+                 && root.settledIsland.length > 0 && root.settledIsland !== root.wantedIsland)
+             Config.setNestedValue("iris.dock.position", root.settledIsland)
+         root.settle()
+     }
+     onWantedDockChanged: {
+-        if (root.edges.includes(root.wantedDock) && root.wantedDock === root.islandEdge
++        if (!HposTokens.active && root.edges.includes(root.wantedDock) && root.wantedDock === root.islandEdge
+                 && root.settledDock.length > 0 && root.settledDock !== root.wantedDock)
+             Config.setNestedValue("iris.bar.position", root.settledDock)
+         root.settle()
+@@ -187,8 +208,8 @@ QtObject {
+     readonly property real railIcon: Math.max(22, Math.min(54, Number(root.surround?.railSize ?? 46) - 18)) * root.d
+     readonly property real dockIcon: root.rail ? root.railIcon
+         : Math.max(28, Math.min(64, Number(root.dock?.iconSize ?? 40))) * root.d
+-    readonly property real dockBand: root.dockIcon + 18 * root.d
+-    readonly property real dockMargin: root.rail || Boolean(root.dock?.notch ?? false) ? 0 : 10 * root.d
++    readonly property real dockBand: root.dockIcon + (HposTokens.active && root.dockEdge === "bottom" ? 32 : 18) * root.d
++    readonly property real dockMargin: root.rail || (HposTokens.active && root.dockEdge === "bottom") || Boolean(root.dock?.notch ?? false) ? 0 : 10 * root.d
+     readonly property real dockVisualDepth: root.rail ? root.dockBand
+         : (root.dock?.enable ?? true) && !(root.dock?.autoHide ?? false) ? root.dockBand + root.dockMargin : 0
+     readonly property real dockDepth: root.rail ? root.dockBand
+diff --git a/modules/iris/pieces/IrisPieces.qml b/modules/iris/pieces/IrisPieces.qml
+index 1173f38..19c99c8 100644
+--- a/modules/iris/pieces/IrisPieces.qml
++++ b/modules/iris/pieces/IrisPieces.qml
+@@ -1,6 +1,7 @@
+ pragma Singleton
+ 
+ import QtQuick
++import qs.modules.hpos.design
+ import Quickshell
+ import Quickshell.Io
+ import Quickshell.Services.SystemTray
+@@ -318,7 +319,7 @@ QtObject {
+         "awake", "nightLight", "capture", "power"]
+     readonly property var icons: Config.options?.iris?.pieces?.icons ?? []
+     function defaultGlyph(kind: string): string {
+-        if (kind === "controls") return Network.wifiEnabled ? "wifi" : "tune"
++        if (kind === "controls") return HposTokens.active ? "tune" : Network.wifiEnabled ? "wifi" : "tune"
+         if (kind === "tools") return "timer"
+         if (kind === "focus") return "bedtime"
+         if (kind === "notifications") return "notifications"
+diff --git a/modules/iris/style/IrisStyle.qml b/modules/iris/style/IrisStyle.qml
+index 9a77a6a..2d07ce7 100644
+--- a/modules/iris/style/IrisStyle.qml
++++ b/modules/iris/style/IrisStyle.qml
+@@ -7,6 +7,7 @@ import qs
+ import qs.modules.common
+ import qs.modules.common.functions
+ import qs.services
++import qs.modules.hpos.design
+ 
+ QtObject {
+     id: root
+@@ -134,6 +135,7 @@ QtObject {
+     readonly property int typeHero: root.typeDotL
+     // Geist's tracking in whole pixels: none up to 15 px, -2 % to 23, -3.5 % from 24 (Vercel's heading steps, softened).
+     function tracking(px: real): int {
++        if (HposTokens.active) return 0
+         return px < 16 ? 0 : Math.round(-px * (px < 24 ? 0.02 : 0.035))
+     }
+     // The Label voice's air between capitals (+0.08 em) and the Dot voice's (+0.02 em), in pixels.
+@@ -199,10 +201,11 @@ QtObject {
+         const own = String(root.appearance?.surfaces?.cards?.grabber ?? "auto")
+         return own === "auto" ? Boolean(root.cardDesign.grabber ?? false) : own === "on"
+     }
+-    readonly property int radius: Math.round(Math.max(16, Math.min(40, Number(root.appearance?.expandedRadius ?? 22))) * root.density)
+-    readonly property int radiusSmall: Math.max(4, Math.round(root.radius * 0.58))
++    readonly property int radius: HposTokens.active ? Math.round(28 * root.density) : Math.round(Math.max(16, Math.min(40, Number(root.appearance?.expandedRadius ?? 22))) * root.density)
++    readonly property int radiusSmall: HposTokens.active ? Math.round(12 * root.density) : Math.max(4, Math.round(root.radius * 0.58))
++    readonly property int radiusTiny: HposTokens.active ? Math.round(8 * root.density) : Math.max(3, Math.round(root.radius * 0.36))
+     // A capsule's (or a disc's) corner: half its side.
+-    function capsule(side: real): real { return root.look === "synth" ? Math.min(side / 2, root.synthKeyRadius * 1.6) : side / 2 }
++    function capsule(side: real): real { return !HposTokens.active && root.look === "synth" ? Math.min(side / 2, root.synthKeyRadius * 1.6) : side / 2 }
+     readonly property int spaceSmall: Math.max(4, Math.round(6 * root.density))
+ 
+     readonly property var presets: ({
+@@ -268,12 +271,14 @@ QtObject {
+         return configured.length > 0 ? configured : (root.defaultFaces[path] ?? root.faceText)
+     }
+     // A Design's type is part of it (AIRISU: Archivo to read, Archivo SemiExpanded for titles and figures).
+-    readonly property string fontMain: IrisDesign.font("text") || root.face("iris.appearance.fontFamily", root.appearance?.fontFamily)
++    readonly property string fontMain: HposTokens.active ? HposTokens.fontFamily
++        : (IrisDesign.font("text") || root.face("iris.appearance.fontFamily", root.appearance?.fontFamily))
+     // A look sets titles in its own face unless the person chose one: Synth's label mono, Gel's round Rubik.
+-    readonly property string fontTitle: IrisDesign.font("title")
+-        || (String(root.appearance?.titleFontFamily ?? "").length === 0 && root.look === "synth" && root.synthMono ? "Geist Mono" // iris-literal: Synth's label face
+-            : String(root.appearance?.titleFontFamily ?? "").length === 0 && root.look === "gel" && root.gelRound ? "Rubik" // iris-literal: Gel's face
+-            : root.face("iris.appearance.titleFontFamily", root.appearance?.titleFontFamily))
++    readonly property string fontTitle: HposTokens.active ? HposTokens.fontFamily
++        : (IrisDesign.font("title")
++            || (String(root.appearance?.titleFontFamily ?? "").length === 0 && root.look === "synth" && root.synthMono ? "Geist Mono" // iris-literal: Synth's label face
++                : String(root.appearance?.titleFontFamily ?? "").length === 0 && root.look === "gel" && root.gelRound ? "Rubik" // iris-literal: Gel's face
++                : root.face("iris.appearance.titleFontFamily", root.appearance?.titleFontFamily)))
+     // 220 font.weight bindings hang off this one. Read straight through `theme`, it is recomputed
+     // every time Config is reloaded — which is every write of any key — and drags all 220 with it,
+     // measured at six dropped frames per write. The name changes only when the weight really does.
+@@ -290,11 +295,13 @@ QtObject {
+     // out at bar sizes; distance fields are made to be transformed.
+     readonly property int leanGlyphs: Text.QtRendering
+     // The Figure voice (was Dot): clock digits, a widget's one number, area titles. The Figures row picks it.
+-    readonly property string fontDot: IrisDesign.font("dot") || root.face("iris.appearance.numbersFontFamily", root.appearance?.numbersFontFamily)
++    readonly property string fontDot: HposTokens.active ? HposTokens.fontFamily
++        : (IrisDesign.font("dot") || root.face("iris.appearance.numbersFontFamily", root.appearance?.numbersFontFamily))
+     // Small figures (a count, a percentage in a row) read in the Read voice with tabular digits, unless the person
+     // chose a face of their own for figures; past 22 px a figure takes the Dot voice (`figureFace`).
+-    readonly property string fontNumbers: IrisDesign.font("numbers")
+-        || (String(root.appearance?.numbersFontFamily ?? "").length > 0 ? root.fontDot : IrisDesign.baseFont("numbers") || root.fontMain)
++    readonly property string fontNumbers: HposTokens.active ? HposTokens.fontFamily
++        : (IrisDesign.font("numbers")
++            || (String(root.appearance?.numbersFontFamily ?? "").length > 0 ? root.fontDot : IrisDesign.baseFont("numbers") || root.fontMain))
+     // The figure face is Nothing's; Apple sets every figure in the numbers face, bold and tabular.
+     function figureFace(px: real): string { return px >= 22 && root.mono ? root.fontDot : root.fontNumbers }
+     // A figure in the look a control wears: Synth's thin display face, Gel's round one, else the numbers face.
+@@ -309,14 +316,14 @@ QtObject {
+ 
+     // iRiS is dark by construction. The light scheme turns its material and ink over; Ink sits between them, washi
+     // and sumi, softer than white. Auto follows the system (dark or light); each scheme is tuned on its own.
+-    readonly property string schemeChoice: String(root.appearance?.scheme ?? "auto")
++    readonly property string schemeChoice: HposTokens.active ? (HposTokens.dark ? "dark" : "light") : String(root.appearance?.scheme ?? "auto")
+     // The colour theme in use, when the person chose one that is not the wallpaper's: it is what the apps wear.
+     readonly property string colourTheme: String(ThemeService.currentTheme ?? "auto")
+     // Auto: the system's dark or light, and Ink when the apps wear the Ink theme.
+     readonly property string schemeWanted: ["dark", "ink", "light"].includes(root.schemeChoice) ? root.schemeChoice
+         : root.colourTheme === "iris-ink" ? "ink" : Appearance.m3colors.darkmode ? "dark" : "light"
+     // A Design drawn for some schemes only (paper, a night cockpit) shows its first where the person's isn't one of them.
+-    readonly property string scheme: IrisDesign.schemes.includes(root.schemeWanted) ? root.schemeWanted : IrisDesign.schemes[0]
++    readonly property string scheme: HposTokens.active || IrisDesign.schemes.includes(root.schemeWanted) ? root.schemeWanted : IrisDesign.schemes[0]
+     // With a colour theme chosen and the shell asked to match it, the accent, the highlight and the material are the theme's.
+     readonly property bool followsTheme: root.colourTheme !== "auto" && Boolean(root.appearance?.followTheme ?? true)
+     // A paper scheme: the material is light and the ink dark.
+@@ -539,15 +546,42 @@ QtObject {
+     function materialLabel(name: string): string {
+         return root.materialLabels[name] ?? (name === "wallpaper" ? "Wallpaper" : name === "theme" ? "Theme" : name)
+     }
+-    readonly property color surfaceOpaque: root.role("surface", "#000000")
++    readonly property color surfaceOpaque: HposTokens.active ? HposTokens.surface : root.role("surface", "#000000")
+     readonly property color darkSurfaceOpaque: Qt.color(root.washiDark?.materials?.[root.materialName] ?? "#000000")
+-    readonly property color surfaceHighOpaque: root.role("surfaceHigh", "#1c1c1e")
+-    readonly property color surfaceHighestOpaque: root.role("surfaceHighest", "#2c2c2e")
++    readonly property color surfaceHighOpaque: HposTokens.active ? HposTokens.elevated : root.role("surfaceHigh", "#1c1c1e")
++    readonly property color surfaceHighestOpaque: HposTokens.active ? HposTokens.canvas : root.role("surfaceHighest", "#2c2c2e")
+     readonly property real tintAmount: Math.max(0, Math.min(1, Number(root.appearance?.tint ?? 0) / 100))
+     readonly property color tintSeed: root.accent
+     function tinted(base: color, strength: real): color {
+         return root.tintAmount <= 0 ? base : ColorUtils.mix(base, root.tintSeed, 1 - strength * root.tintAmount)
+     }
++    // Shared fields use their strongest material; independently hosted surfaces use their own role.
++    readonly property bool hposFullEffects: !HposTokens.active || HposTokens.quality === "full"
++    function hposThickness(id: string): string {
++        const name = id.toLowerCase()
++        if (/dialog|confirm|polkit/.test(name)) return "ULTRA_THICK"
++        if (/menu|notification/.test(name)) return "THICK"
++        if (/search|field/.test(name)) return "THIN"
++        if (/dock|island|toolbar|osd/.test(name)) return "ULTRA_THIN"
++        return "REGULAR"
++    }
++    function hposFieldThickness(shapes: var): string {
++        let chosen = "ULTRA_THIN"
++        let count = 0
++        for (const shape of shapes ?? []) {
++            if (shape.paints === false) continue
++            const name = root.hposThickness(String(shape.id ?? ""))
++            if (HposTokens.materialNames.indexOf(name) > HposTokens.materialNames.indexOf(chosen)) chosen = name
++            count++
++        }
++        return count > 0 ? chosen : "REGULAR"
++    }
++    function hposAlpha(thickness: string): real {
++        return HposTokens.tint(thickness).a
++    }
++    function hposSurface(id: string): color {
++        return root.glassy ? HposTokens.tint(root.hposThickness(id)) : HposTokens.surface
++    }
+     readonly property color surface: root.surfaceOpaque
+     readonly property color bodySurface: root.surfaceOpaque
+ 
+@@ -561,8 +595,10 @@ QtObject {
+     // wallpaper's glass standing in for it. Glass on the wallpaper is only ever the person's own pick.
+     readonly property bool compositorGlassReady: root.glassRequested === "compositor" && IrisCompositorBlur.active
+         && IrisCompositorBlur.usable
+-    readonly property bool glassy: Appearance.effectsEnabled && !IrisDesign.refusesGlass
+-        && (root.glassRequested === "wallpaper" || root.glassRequested === "liquid" || root.compositorGlassReady)
++    readonly property bool glassy: (!HposTokens.active || !HposTokens.reducedTransparency)
++        && Appearance.effectsEnabled && (HposTokens.active || !IrisDesign.refusesGlass)
++        && (root.glassRequested === "wallpaper" || root.glassRequested === "liquid" || root.compositorGlassReady
++            || (HposTokens.active && root.glassRequested !== "off"))
+     readonly property bool menuCompact: String(root.appearance?.surfaces?.menus?.density ?? "compact") === "compact"
+     readonly property bool glassCompositor: root.glassy && root.compositorGlassReady
+     readonly property bool liquidGlass: root.glassy && root.glassRequested === "liquid"
+@@ -604,8 +640,8 @@ QtObject {
+             ? Lume.frost(level, spread, 1, root.light ? root.surfaceOpaque : root.frost, root.light ? root.text : root.inkOnLight, contrast, thin, 0.72, group)
+             : Lume.veil(level, spread, 1, root.surfaceOpaque, root.text, contrast, thin, 0.72, group)
+     }
+-    readonly property real glassTint: root.rinLiquid
+-        ? root.wallpaperGlassTint
++    readonly property real glassTint: HposTokens.active ? root.hposAlpha("REGULAR")
++        : root.rinLiquid ? root.wallpaperGlassTint
+         : root.bodiesCovered
+             ? Math.max(root.wallpaperGlassTint, Math.min(0.9, root.legibleVeil("glass", 0.72, 0.18, 1))) : root.wallpaperGlassTint
+     // What the apps wear: the paper itself, solved with the shell's palette (IrisWashi `apps`). Frost over the wallpaper
+@@ -638,7 +674,7 @@ QtObject {
+     }
+     readonly property vector4d bodyTop: root.bodyLean(root.light ? "#ffffff" : root.text, root.bodyRecipe.top * (root.light ? 3 : 1))
+     readonly property vector4d bodyFoot: root.bodyLean(root.text, root.bodyRecipe.foot * (root.light ? 0.6 : 1))
+-    readonly property bool afterglow: root.textureName === "afterglow"
++    readonly property bool afterglow: root.hposFullEffects && root.textureName === "afterglow"
+     readonly property var afterglowOptions: root.appearance?.afterglow ?? ({})
+     function afterglowPercent(name: string, fallback: real): real {
+         const value = Number(root.afterglowOptions?.[name] ?? fallback)
+@@ -679,13 +715,13 @@ QtObject {
+     // Light leak (DESIGN §0.3): analog light on film. One light per output exposes the bodies (a grain gradient of the
+     // grade inside, a burn on the rim it enters by), the plates the field does not draw (IrisLeakPlate) and the wallpaper
+     // (IrisLeakWallpaper), so all of it is one exposure.
+-    readonly property bool leak: root.textureName === "leak"
++    readonly property bool leak: root.hposFullEffects && root.textureName === "leak"
+     // The field draws the material with a texture: groups and fills go sheer so it shows through them.
+     // Light streak (Style › Texture, his 11-02: "Apple + light streak aurora + original"): iRiS taken as a long
+     // exposure. The Island is the light: the edges that face it carry a streak (a hot one-pixel core, a soft fall,
+     // tapering away from it), your three colours hang inside the material as aurora curtains, strongest near the edges
+     // and quiet where text sits, and a body that moves leaves a trail of its lit edge. Nothing moves at rest.
+-    readonly property bool streak: root.textureName === "streak"
++    readonly property bool streak: root.hposFullEffects && root.textureName === "streak"
+     readonly property var streakOptions: root.appearance?.streak ?? ({})
+     function streakPercent(name: string, fallback: real): real {
+         const value = Number(root.streakOptions?.[name] ?? fallback)
+@@ -874,7 +910,7 @@ QtObject {
+     readonly property vector4d leakHue1: root.leakSource(1, "hue")
+     readonly property vector4d leakHue2: root.leakSource(2, "hue")
+     // The cut edge of Blur glass (IrisField.frag): lit where it faces up, a line elsewhere.
+-    readonly property real glassEdgeLight: Math.max(0, Math.min(1, root.bodyRecipe.sheen * Number(root.glassOptions?.edgeLight ?? 14) / 100))
++    readonly property real glassEdgeLight: !root.hposFullEffects ? 0 : Math.max(0, Math.min(1, root.bodyRecipe.sheen * Number(root.glassOptions?.edgeLight ?? 14) / 100))
+     readonly property real glassEdgeLine: Math.max(0, Math.min(0.6, Number(root.glassOptions?.edgeLine ?? 0) / 100))
+     readonly property color glassEdgeColour: {
+         const name = String(root.glassOptions?.edgeColour ?? "scene")
+@@ -898,12 +934,12 @@ QtObject {
+         : root.tinted(root.surfaceHighestOpaque, 0.2)
+     // What sits raised on a group (a segmented thumb): the brighter step in the dark, a lit plate on paper.
+     readonly property color raised: root.light ? ColorUtils.applyAlpha(root.litLayer, root.glassy ? 0.86 : 1) : root.fillHover
+-    readonly property color field: root.surfaceHighest
++    readonly property color field: HposTokens.active ? root.hposSurface("search") : root.surfaceHighest
+     // Sumi on paper, paper white at night: the paper's own hue, 7:1 on its deepest group.
+-    readonly property color text: root.role("text", "#f5f5f7")
++    readonly property color text: HposTokens.active ? HposTokens.text : root.role("text", "#f5f5f7")
+     readonly property color quietInk: root.text
+-    readonly property color subtext: ColorUtils.applyAlpha(root.quietInk, root.inkLevel(Math.max(0.78, root.preset.textStrong - 0.02), 0.9))
+-    readonly property color muted: ColorUtils.applyAlpha(root.quietInk, root.inkLevel(Math.max(0.64, root.preset.textSecondary + 0.04), 0.8))
++    readonly property color subtext: HposTokens.active ? HposTokens.secondary : ColorUtils.applyAlpha(root.quietInk, root.inkLevel(Math.max(0.78, root.preset.textStrong - 0.02), 0.9))
++    readonly property color muted: HposTokens.active ? HposTokens.secondary : ColorUtils.applyAlpha(root.quietInk, root.inkLevel(Math.max(0.64, root.preset.textSecondary + 0.04), 0.8))
+     // A group's caption: secondary ink, as every other caption.
+     readonly property color label: root.subtext
+     // A colour picked from a wallpaper or artwork for light and glow (never for text): saturated and mid-bright.
+@@ -998,7 +1034,7 @@ QtObject {
+     readonly property bool accentsSwapped: Boolean(root.appearance?.swapAccents ?? false) && root.highlightChoice !== "accent"
+     readonly property color chosenAccent: root.vivid(root.accentFrom(root.accentChoice, root.appearance?.theme?.accentHue ?? 212), false)
+     readonly property color chosenHighlight: root.highlightFrom(root.highlightChoice, root.appearance?.theme?.highlightHue ?? 32, root.chosenAccent)
+-    readonly property color baseAccent: root.accentsSwapped ? root.vivid(root.readableAccent(root.chosenHighlight), false) : root.chosenAccent
++    readonly property color baseAccent: HposTokens.active ? HposTokens.accent : (root.accentsSwapped ? root.vivid(root.readableAccent(root.chosenHighlight), false) : root.chosenAccent)
+     // The person's hue at an accent's strength, not the solver's pastel: #accbeb next to #dfe7ef ink made a chosen word,
+     // a lit switch and a thumb read as the rest (his 10-30). In OKLCH, one lightness per scheme, so every hue reads as
+     // bright as the next (a yellow rises on the night, where its own lightness sits), and a chroma that follows Intensity
+@@ -1063,8 +1099,8 @@ QtObject {
+     function oklchHue(c: color): real { return root.oklchOf(c)[2] }
+     // Under Signal the accent is the ink itself: what was an accent mark reads as ink, and an accent fill with its
+     // own ink on it turns into the inverted plate (ink fill, paper word), Nothing's "chosen".
+-    readonly property color accent: root.animeEnabled
+-        ? root.animeAccent(root.baseAccent, root.animePaletteName, root.animeStrength) : root.signalChosen ? root.signalInk : root.mono ? root.text
++    readonly property color accent: HposTokens.active ? HposTokens.accent
++        : root.animeEnabled ? root.animeAccent(root.baseAccent, root.animePaletteName, root.animeStrength) : root.signalChosen ? root.signalInk : root.mono ? root.text
+         : root.glassMarkLevel >= 0 ? Lume.mark(root.baseAccent, root.glassMarkLevel, 0, root.light, 4.5) : root.baseAccent
+     // Under glass a mark's ground is the wallpaper through the veil, not the scheme's own: at the scheme's lightness the
+     // accent fell to 4.08:1 on a group (and 4.05 on its own tint) over a bright wallpaper. The worst of those grounds, as
+@@ -1086,7 +1122,8 @@ QtObject {
+     readonly property color appleAccent: root.animeEnabled || !root.mono ? root.accent : root.baseAccent
+     readonly property color appleAccentFill: !root.mono ? root.accentFill : root.washi?.accentFill ? Qt.color(root.washi.accentFill) : root.baseAccent
+     readonly property color appleInkOnAccentFill: !root.mono ? root.inkOnAccentFill : root.washi?.onAccentFill ? Qt.color(root.washi.onAccentFill) : root.role("onAccent", "#101318")
+-    readonly property color inkOnAccent: root.animeEnabled || root.signalChosen || IrisDesign.current === "iris" && !root.mono ? root.onTintFor(root.accent) : root.mono ? root.paper : root.role("onAccent", "#101318")
++    readonly property color inkOnAccent: HposTokens.active ? HposTokens.onAccent
++        : (root.animeEnabled || root.signalChosen || IrisDesign.current === "iris" && !root.mono ? root.onTintFor(root.accent) : root.mono ? root.paper : root.role("onAccent", "#101318"))
+     // Colour over imagery (the lock, artwork veils), which stays dark in every scheme: the night palette's roles.
+     readonly property color mediaInk: root.neutral(Qt.color(root.washiDark?.text ?? "#f2f2f0"))
+     readonly property color accentOnMedia: root.animeEnabled ? Lume.mark(root.accent, 0.35, 0, false, 3)
+@@ -1188,9 +1225,11 @@ QtObject {
+     // A filled alert (a badge): the shu pigment with its own ink; `danger` stays the red that reads as text.
+     // The accent as a filled shape (a seal, a lit plate): the solver's pigment, which a Design palette keeps exact
+     // (AIRISU's vermilion hanko) where the accent that is text has to move to read.
+-    readonly property color accentFill: root.signalChosen ? root.signal : root.mono || !root.washi?.accentFill ? root.accent : root.vivid(Qt.color(root.washi.accentFill), true)
+-    readonly property color inkOnAccentFill: root.signalChosen ? root.inkOnSignal : root.mono || !root.washi?.onAccentFill ? root.inkOnAccent
+-        : IrisDesign.current === "iris" ? root.onTintFor(root.accentFill) : Qt.color(root.washi.onAccentFill)
++    readonly property color accentFill: HposTokens.active ? HposTokens.accent
++        : (root.signalChosen ? root.signal : root.mono || !root.washi?.accentFill ? root.accent : root.vivid(Qt.color(root.washi.accentFill), true))
++    readonly property color inkOnAccentFill: HposTokens.active ? HposTokens.onAccent
++        : (root.signalChosen ? root.inkOnSignal : root.mono || !root.washi?.onAccentFill ? root.inkOnAccent
++            : IrisDesign.current === "iris" ? root.onTintFor(root.accentFill) : Qt.color(root.washi.onAccentFill))
+     readonly property color dangerFill: root.signalSpeaks ? root.signal : root.role("dangerFill", "#e57766")
+     readonly property color inkOnDangerFill: root.signalSpeaks ? root.inkOnSignal : root.role("onDangerFill", "#22110d")
+     function line(base: color): color {
+@@ -1364,7 +1403,8 @@ QtObject {
+     // Umbriel blurs every pixel of a shell surface above its rule's alpha threshold (0.1, 15-umbriel.sh): a shadow over
+     // it would blur a ring outside each body, so under its blur the shadow stays below that line.
+     readonly property real shadowCeiling: root.glassCompositor && CompositorService.isUmbriel ? 0.09 : 0.9
+-    readonly property color shadow: root.glowing(Math.min(root.shadowCeiling / (1 + 0.4 * root.glow), Math.min(0.9, 0.55 * root.bodyRecipe.cast * IrisDesign.shadow * root.tweak("shadow", 0, 1.6)) * root.shadowThrough * root.shadowLight))
++    readonly property color shadow: HposTokens.active && HposTokens.quality === "performance" ? Qt.color("transparent")
++        : root.glowing(Math.min(root.shadowCeiling / (1 + 0.4 * root.glow), Math.min(0.9, 0.55 * root.bodyRecipe.cast * IrisDesign.shadow * root.tweak("shadow", 0, 1.6)) * root.shadowThrough * root.shadowLight))
+     readonly property color onMedia: "#ffffff"
+     readonly property color onMediaSecondary: ColorUtils.applyAlpha(root.onMedia, 0.72)
+     // The visualizer's one look (Now Playing › Visualizer): its drawing, how many bands, and whose colour.
+@@ -1409,8 +1449,8 @@ QtObject {
+     readonly property real glassBlur: 1
+     readonly property real glassWash: 0.55
+     readonly property color clearRim: ColorUtils.applyAlpha(root.text, 0.07)
+-    readonly property int glassBlurMax: root.liquidGlass ? Math.max(2, Math.round(LiquidStyle.blur)) : 48
+-    readonly property real glassSaturation: root.liquidGlass ? 0 : 0.3
++    readonly property int glassBlurMax: root.liquidGlass ? Math.max(2, Math.round(LiquidStyle.blur)) : (HposTokens.active && HposTokens.quality !== "full" ? 24 : 48)
++    readonly property real glassSaturation: root.liquidGlass ? 0 : (HposTokens.active ? 0.12 : 0.3)
+     // The glass a widget shows the wallpaper through gains or loses colour as the scheme's Widget colour moves from
+     // what iRiS ships. On paper the frost is light: a saturation boost under it glows (a lit pane of the wallpaper's
+     // colour), so it stays neutral.
+@@ -1551,13 +1591,13 @@ QtObject {
+     // else, so a hover, a key, a clip, a blur and a morph all follow from it. A body or a sheet is an open body, a plate
+     // or a card its card, a tile the piece on a card, a row or a chip what sits on a tile.
+     // The rungs are the worn Design's (shape.ladder in its design.json; iRiS's own is Ricelin's).
+-    readonly property int radiusPanel: root.corner(IrisDesign.rung("panel"))   // Control Center, Settings frame
+-    readonly property int radiusSheet: root.corner(IrisDesign.rung("sheet"))   // Spotlight, media card, wallpaper picker
+-    readonly property int radiusPlate: root.corner(IrisDesign.rung("plate"))   // widget and lock plates, dialogs, blocks
+-    readonly property int radiusCard: root.corner(IrisDesign.rung("card"))     // side-panel sections, menus
+-    readonly property int radiusTile: root.corner(IrisDesign.rung("tile"))     // grouped cards, tiles, results
+-    readonly property int radiusRow: root.corner(IrisDesign.rung("row"))       // list rows, menu items, small buttons
+-    readonly property int radiusChip: root.corner(IrisDesign.rung("chip"))     // chips, thumbnails, small marks
++    readonly property int radiusPanel: HposTokens.active ? Math.round(28 * root.density) : root.corner(IrisDesign.rung("panel"))   // Control Center, Settings frame
++    readonly property int radiusSheet: HposTokens.active ? Math.round(28 * root.density) : root.corner(IrisDesign.rung("sheet"))   // Spotlight, media card, wallpaper picker
++    readonly property int radiusPlate: HposTokens.active ? Math.round(24 * root.density) : root.corner(IrisDesign.rung("plate"))   // widget and lock plates, dialogs, blocks
++    readonly property int radiusCard: HposTokens.active ? Math.round(20 * root.density) : root.corner(IrisDesign.rung("card"))     // side-panel sections, menus
++    readonly property int radiusTile: HposTokens.active ? Math.round(16 * root.density) : root.corner(IrisDesign.rung("tile"))     // grouped cards, tiles, results
++    readonly property int radiusRow: HposTokens.active ? Math.round(12 * root.density) : root.corner(IrisDesign.rung("row"))       // list rows, menu items, small buttons
++    readonly property int radiusChip: HposTokens.active ? Math.round(8 * root.density) : root.corner(IrisDesign.rung("chip"))      // chips, thumbnails, small marks
+     readonly property int radiusMicro: root.corner(IrisDesign.rung("micro"))   // bars inside skeletons, swatches
+     // The rung of a piece that knows only its size: what a Design's own panel or key asks for.
+     function formOf(side: real): int {
+@@ -1720,7 +1760,7 @@ QtObject {
+     readonly property color plateWhiteBase: root.toned(IrisDesign.plate("white", 1))
+ 
+ 
+-    readonly property bool motionEnabled: (root.appearance?.motion ?? true) && Appearance.animationsEnabled
++    readonly property bool motionEnabled: (!HposTokens.active || !HposTokens.reducedMotion) && (root.appearance?.motion ?? true) && Appearance.animationsEnabled
+ 
+     // --- Arrival: the family grows inward once it is worn and the shell has its first frame ----
+     // The chassis rides this one value in from slightly past the screen edges each time iRiS comes on: after the
+diff --git a/modules/shared/background/desktopItems/DesktopItemDelegate.qml b/modules/shared/background/desktopItems/DesktopItemDelegate.qml
+index 7a3a304..747193b 100644
+--- a/modules/shared/background/desktopItems/DesktopItemDelegate.qml
++++ b/modules/shared/background/desktopItems/DesktopItemDelegate.qml
+@@ -476,6 +476,12 @@ Item {
+             }
+             if (!root._positionOverride)
+                 return
++            // A plain click must not snap the icon away before the second click.
++            if (Config.options?.panelFamily === "hpos"
++                    && Math.abs(root.x - root._pressX) <= 1 && Math.abs(root.y - root._pressY) <= 1) {
++                root._positionOverride = false
++                return
++            }
+             const pos = root._clampPosition(root.x, root.y)
+             root.x = pos.x
+             root.y = pos.y

@@ -1,6 +1,8 @@
---- a/modules/background/desktopItems/DesktopItemDelegate.qml
-+++ b/modules/background/desktopItems/DesktopItemDelegate.qml
-@@ -23,6 +23,7 @@
+diff --git a/modules/shared/background/desktopItems/DesktopItemDelegate.qml b/modules/shared/background/desktopItems/DesktopItemDelegate.qml
+index 747193b..2b8f46a 100644
+--- a/modules/shared/background/desktopItems/DesktopItemDelegate.qml
++++ b/modules/shared/background/desktopItems/DesktopItemDelegate.qml
+@@ -23,6 +23,7 @@ Item {
      property int gridSize: 16
      property bool gridSnap: true
      property bool dragEnabled: true
@@ -8,7 +10,7 @@
      readonly property string instanceKey: root.outputName + "::desktopItem." + root.itemId
      readonly property bool selected: GlobalStates.selectedDesktopItem === root.instanceKey
      readonly property bool locked: root.itemData?.locked === true
-@@ -390,6 +391,7 @@
+@@ -390,6 +391,7 @@ Item {
  
      Rectangle {
          id: labelPlate
@@ -16,7 +18,7 @@
          anchors.top: iconPlate.bottom
          anchors.topMargin: 2
          anchors.horizontalCenter: parent.horizontalCenter
-@@ -406,9 +408,18 @@
+@@ -406,9 +408,18 @@ Item {
          anchors.left: parent.left
          anchors.right: parent.right
          anchors.top: iconPlate.bottom
@@ -36,7 +38,7 @@
          horizontalAlignment: Text.AlignHCenter
          verticalAlignment: Text.AlignTop
          elide: Text.ElideRight
-@@ -416,8 +427,8 @@
+@@ -416,8 +427,8 @@ Item {
          wrapMode: Text.Wrap
          text: root.label
          visible: root.editMode.length === 0
@@ -47,9 +49,11 @@
          opacity: root.targetAvailable || root._targetProbePending ? 1 : 0.76
      }
  
+diff --git a/services/DesktopItems.qml b/services/DesktopItems.qml
+index 7585f88..0e9ccb4 100644
 --- a/services/DesktopItems.qml
 +++ b/services/DesktopItems.qml
-@@ -11,8 +11,8 @@
+@@ -11,8 +11,8 @@ Singleton {
  
      readonly property int schemaVersion: 1
      readonly property string filePath: `${Directories.stateUserPath}/desktop-items.json`

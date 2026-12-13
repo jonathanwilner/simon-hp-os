@@ -68,8 +68,12 @@ class RuntimeControlTests(unittest.TestCase):
             control.select([shell, shell], ssh)
 
     def test_activation_launches_persistent_unit_and_shell_survives_unit_exit(self):
-        root = Path(__file__).resolve().parents[3]
-        for path, unit in [(root / 'fleet/home.nix', 'hp-os-runtime-refresh.service'), (root / 'vendor/HP-OSShell/packaging/home-module.nix', 'hp-os-package-runtime-refresh.service')]:
+        resolved = Path(__file__).resolve()
+        pkg_root = resolved.parents[1]
+        targets = [(pkg_root / 'packaging/home-module.nix', 'hp-os-package-runtime-refresh.service')]
+        if len(resolved.parents) > 3 and (resolved.parents[3] / 'fleet/home.nix').exists():
+            targets.insert(0, (resolved.parents[3] / 'fleet/home.nix', 'hp-os-runtime-refresh.service'))
+        for path, unit in targets:
             source = path.read_text()
             self.assertIn('entryAfter [ "reloadSystemd" ]', source)
             self.assertIn('start --no-block ' + unit, source)

@@ -1,6 +1,8 @@
+diff --git a/modules/iris/ShellIrisPanelsImpl.qml b/modules/iris/ShellIrisPanelsImpl.qml
+index 9099210..c54887b 100644
 --- a/modules/iris/ShellIrisPanelsImpl.qml
 +++ b/modules/iris/ShellIrisPanelsImpl.qml
-@@ -159,12 +159,7 @@
+@@ -260,12 +260,7 @@ Item {
  
      PanelLoader {
          identifier: "irisOnScreenDisplay"
@@ -14,9 +16,11 @@
          component: IrisOSD {}
      }
  
+diff --git a/modules/iris/bar/IrisIsland.qml b/modules/iris/bar/IrisIsland.qml
+index 7f2318e..5f7ed34 100644
 --- a/modules/iris/bar/IrisIsland.qml
 +++ b/modules/iris/bar/IrisIsland.qml
-@@ -333,7 +333,8 @@
+@@ -470,7 +470,8 @@ Item {
  
      property string feedbackKind: "volume"
      property bool wheelHold: false
@@ -26,12 +30,12 @@
      readonly property var brightnessMonitor: Brightness.getMonitorForScreen(root.targetScreen)
      readonly property real feedbackValue: root.feedbackKind === "brightness"
          ? (GlobalStates.externalBrightnessPercent >= 0 ? GlobalStates.externalBrightnessPercent / 100 : (root.brightnessMonitor?.brightness ?? 0))
-@@ -352,17 +353,6 @@
+@@ -489,16 +490,6 @@ Item {
      readonly property string levelStyle: String(root.osdPrefs?.style ?? "capsule")
      readonly property bool levelFigure: root.osdPrefs?.figure ?? true
      readonly property bool osdKeyboard: (root.osdPrefs?.keyboard ?? true) && root.osdGameRule === "show"
 -    function showFeedback(kind: string, requested = false): void {
--        if (Date.now() < GlobalStates.irisLevelQuietUntil) return
+-        if (Date.now() < IrisState.levelQuietUntil) return
 -        if (!(Config.options?.iris?.modules?.osd ?? true) || root.expanded || root.fullscreenCovered
 -            || root.osdGameRule === "hide" || root.targetScreen?.name !== GlobalStates.focusedScreen?.name) return
 -        const mode = String(root.osdPrefs?.levels ?? "yours")
@@ -40,15 +44,22 @@
 -        root.feedbackKind = kind
 -        feedbackTimer.restart()
 -    }
--
+ 
      readonly property bool eventsEnabled: root.options?.events ?? true
-     property var event: ({ icon: "", tint: IrisStyle.text, title: "", detail: "", value: -1 })
-     readonly property bool eventShown: eventTimer.running && !root.expanded && !root.feedback
-@@ -376,16 +366,8 @@
-         root.event = { icon: icon, tint: tint, title: title, detail: detail, value: value }
+     // iris.bar.notices: which moments the Island says by itself, for how long, and how large.
+@@ -554,7 +545,7 @@ Item {
+             detail: String(activity?.detail ?? "").length > 0 ? String(activity.detail) : failed ? Translation.tr("Failed") : Translation.tr("Done") }
          eventTimer.restart()
      }
--    Timer { id: eventTimer; interval: 2600; onTriggered: root.clearOsdRequests() }
+-    Timer { id: eventTimer; interval: root.noticeMs; onTriggered: root.clearOsdRequests() }
++    Timer { id: eventTimer; interval: root.noticeMs }
+     // A sample asked for by Settings (or `inir irisDev notice KIND`): shown whatever is switched off, so a person sees
+     // the size and the time they chose. Each kind uses the words a real one says.
+     Connections {
+@@ -568,15 +559,6 @@ Item {
+             eventTimer.restart()
+         }
+     }
 -    // The Island answers these requests, so it owns clearing them: a flag left
 -    // set is never seen again by the OSD fallback on another output.
 -    function clearOsdRequests(): void {
@@ -58,12 +69,10 @@
 -        GlobalStates.osdMediaOpen = false
 -        GlobalStates.osdKeyboardLayoutOpen = false
 -    }
-+    Timer { id: eventTimer; interval: 2600 }
-+
      Connections {
-         target: GameMode
+         target: root.noticeOn("gameMode") ? GameMode : null
          function onManuallyActivatedChanged(): void {
-@@ -423,7 +405,7 @@
+@@ -612,7 +594,7 @@ Item {
          root.badge = { icon: icon, tint: tint, text: text }
          badgeTimer.restart()
      }
@@ -71,23 +80,32 @@
 +    Timer { id: badgeTimer; interval: 1600 }
      Timer { id: eventsWarm; property bool ready: false; interval: 4000; running: true; onTriggered: ready = true }
      Connections {
-         target: root.eventsEnabled && Battery.available ? Battery : null
-@@ -485,12 +467,6 @@
-         }
+         target: root.noticeOn("battery") && Battery.available ? Battery : null
+@@ -748,21 +730,6 @@ Item {
+         onTriggered: { root.pendingMediaAction = ""; root.pendingMediaKey = "" }
      }
-     Connections {
+     onPlayingChanged: if (root.eventsEnabled && root.osdMediaMode === "every") mediaNoticeUpdate.restart()
+-    Connections {
 -        target: root.eventsEnabled ? GlobalStates : null
 -        function onOsdMediaActionTriggered(action: string): void {
--            if (root.osdMediaMode !== "off") root.showTrack(action)
+-            if (root.osdMediaMode === "off") return
+-            if (action === "next" || action === "previous") {
+-                root.pendingMediaAction = action
+-                root.pendingMediaKey = root.mediaTrack().key
+-                mediaActionExpiry.restart()
+-            } else {
+-                root.pendingMediaAction = ""
+-                mediaActionExpiry.stop()
+-                root.showTrack(action, root.mediaTrack())
+-            }
 -        }
 -    }
--    Connections {
-         target: root.eventsEnabled && root.osdMediaMode === "every" ? MprisController : null
-         function onTrackChanged(reverse: bool): void {
-             if (root.eventShown || root.title.length === 0) return
-@@ -505,19 +481,7 @@
-             title.length > 0 ? title : Translation.tr("Now playing"),
-             root.ytMusic ? YtMusic.currentArtist : String(MprisController.artistOf(root.player) ?? ""), -1)
+     Connections {
+         target: root.eventsEnabled && (root.osdMediaMode === "every" || root.pendingMediaAction.length > 0) ? MprisController : null
+         function onTrackChanged(reverse: bool): void { mediaNoticeUpdate.restart() }
+@@ -799,19 +766,6 @@ Item {
+             : action === "pause" ? "pause" : action === "play" ? "play_arrow" : "music_note", IrisStyle.accent,
+             title.length > 0 ? title : Translation.tr("Now playing"), track.artist, -1, "media")
      }
 -    Connections {
 -        target: root.eventsEnabled ? KeyboardIndicators : null
@@ -102,22 +120,22 @@
 -                    : KeyboardIndicators.popupText)
 -        }
 -    }
-+
      function durationText(seconds: real): string {
          const m = Math.round(seconds / 60)
          return m >= 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : m + " min"
-@@ -1056,7 +1020,6 @@
+@@ -1416,7 +1370,6 @@ Item {
      Timer {
          id: feedbackTimer
          interval: Math.max(800, Math.min(5000, Number(root.osdPrefs?.duration ?? 1500))) + 300
 -        onTriggered: root.clearOsdRequests()
      }
+     // The song's ring and dots move once a second; under a fullscreen window nobody sees them (a game with music on).
      Timer {
-         interval: 1000
-@@ -1065,20 +1028,6 @@
+@@ -1425,20 +1378,6 @@ Item {
+         running: root.playing && !root.ytMusic && !root.suppressed
          onTriggered: root.player?.positionChanged()
      }
-     Connections {
+-    Connections {
 -        target: Audio.sink?.audio ?? null
 -        function onVolumeChanged(): void { root.showFeedback("volume") }
 -        function onMutedChanged(): void { root.showFeedback("volume") }
@@ -131,11 +149,10 @@
 -        target: Brightness
 -        function onBrightnessChanged(): void { root.showFeedback("brightness") }
 -    }
--    Connections {
+     Connections {
          target: Notifications
          function onPopupListChanged(): void {
-             if ((Notifications.popupList?.length ?? 0) > 0 && !root.pinned) root.expanded = false
-@@ -1086,14 +1035,6 @@
+@@ -1447,14 +1386,6 @@ Item {
      }
      Connections {
          target: GlobalStates
@@ -150,9 +167,11 @@
          function onWallpaperSelectorOpenChanged(): void {
              root.publishRestOrigin()
              if (GlobalStates.wallpaperSelectorOpen) root.expanded = false
+diff --git a/modules/iris/onScreenDisplay/IrisOSD.qml b/modules/iris/onScreenDisplay/IrisOSD.qml
+index 570e7b8..55fbc27 100644
 --- a/modules/iris/onScreenDisplay/IrisOSD.qml
 +++ b/modules/iris/onScreenDisplay/IrisOSD.qml
-@@ -35,10 +35,15 @@
+@@ -35,10 +35,15 @@ Scope {
      readonly property var brightnessMonitor: Brightness.getMonitorForScreen(root.screen)
      readonly property bool fullscreen: CompositorService.isNiri
          && GameMode.hasFullscreenOnOutput(root.screen?.name ?? "") && !NiriService.inOverview
@@ -163,7 +182,7 @@
      readonly property var prefs: Config.options?.iris?.osd
 -    readonly property bool atTop: root.prefs?.position === "top"
 -    readonly property real edgeMargin: Math.max(0, Math.min(240, Number(root.prefs?.offset ?? 18))) * IrisStyle.density
--        + (root.fullscreen ? 0 : IrisFrame.safeClear(root.atTop ? "top" : "bottom"))
+-        + (root.fullscreen ? 0 : IrisFrame.safeInset(root.atTop ? "top" : "bottom", root.screen?.name ?? ""))
 +    // OpenHarmony PC places the panel bottom at 88% of display height.
 +    readonly property bool atTop: false
 +    readonly property real edgeMargin: Math.max((root.screen?.height ?? 0) * 0.12,
@@ -171,7 +190,7 @@
      readonly property int holdMs: Math.max(800, Math.min(5000, Number(root.prefs?.duration ?? 1500)))
      readonly property string gameRule: root.fullscreen || GameMode.active ? String(root.prefs?.fullscreen ?? "show") : "show"
      readonly property string levelsMode: String(root.prefs?.levels ?? "yours")
-@@ -155,6 +160,7 @@
+@@ -155,6 +160,7 @@ Scope {
          function onMicVolumeChanged(): void { root.showLevel("mic") }
          function onMicMutedChanged(): void { root.showLevel("mic") }
          function onSinkProtectionTriggered(reason: string): void {
@@ -179,7 +198,7 @@
              root.warningText = reason
              root.show("warning", root.holdMs + 1100)
          }
-@@ -168,6 +174,7 @@
+@@ -168,6 +174,7 @@ Scope {
      Connections {
          target: DeviceEvents
          function onHappened(event: var): void {
@@ -187,7 +206,7 @@
              root.connection = event
              root.show("connection", root.holdMs + 1100)
          }
-@@ -187,7 +194,7 @@
+@@ -187,7 +194,7 @@ Scope {
      Connections {
          target: MprisController
          function onTrackChanged(reverse: bool): void {
@@ -196,12 +215,12 @@
              if (root.kind === "media" && root.open) {
                  hideTimer.restart()
                  return
-@@ -234,8 +241,8 @@
+@@ -234,8 +241,8 @@ Scope {
          }
          anchors { bottom: !root.atTop; top: root.atTop; left: true; right: true }
          margins {
--            left: root.fullscreen ? 0 : IrisFrame.safeClear("left")
--            right: root.fullscreen ? 0 : IrisFrame.safeClear("right")
+-            left: root.fullscreen ? 0 : IrisFrame.safeInset("left", root.screen?.name ?? "")
+-            right: root.fullscreen ? 0 : IrisFrame.safeInset("right", root.screen?.name ?? "")
 +            left: 0
 +            right: 0
          }

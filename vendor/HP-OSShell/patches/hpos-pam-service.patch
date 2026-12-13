@@ -1,6 +1,8 @@
---- a/modules/lock/LockContext.qml
-+++ b/modules/lock/LockContext.qml
-@@ -129,6 +129,10 @@
+diff --git a/modules/shared/lock/LockContext.qml b/modules/shared/lock/LockContext.qml
+index b882609..8e456ed 100644
+--- a/modules/shared/lock/LockContext.qml
++++ b/modules/shared/lock/LockContext.qml
+@@ -163,6 +163,10 @@ Scope {
      PamContext {
          id: pam
  

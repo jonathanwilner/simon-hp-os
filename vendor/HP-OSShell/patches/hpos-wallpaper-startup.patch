@@ -1,6 +1,8 @@
+diff --git a/services/FirstRunExperience.qml b/services/FirstRunExperience.qml
+index 5b68f83..5a85da3 100644
 --- a/services/FirstRunExperience.qml
 +++ b/services/FirstRunExperience.qml
-@@ -15,7 +15,18 @@
+@@ -15,7 +15,18 @@ Singleton {
      property string defaultWallpaperPath: ""
      property bool _pendingFirstRun: false
  
@@ -19,7 +21,7 @@
          if (checkFirstRunProc.running || listWallpapersProc.running)
              return;
  
-@@ -30,7 +41,11 @@
+@@ -30,6 +41,10 @@ Singleton {
      }
  
      function handleFirstRun(): void {
@@ -29,5 +31,4 @@
 +            return
          if (root.defaultWallpaperPath.length > 0)
              Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, root.defaultWallpaperPath])
-         Quickshell.execDetached([Quickshell.shellPath("scripts/inir"), "welcome"])
-     }
+         ShellExec.inir(["welcome"])

@@ -12,6 +12,7 @@ import qs.modules.common
 import qs.modules.common.models.quickToggles
 import qs.modules.common.widgets
 import qs.modules.iris.components
+import qs.modules.iris.state
 import qs.modules.iris.style
 import qs.modules.hpos.design
 
@@ -63,15 +64,15 @@ ColumnLayout {
     }
     function togglePicker(name) { picker = picker === name ? "" : name }
     function takePickerRequest() {
-        const next = GlobalStates.irisControlPickerRequest
+        const next = IrisState.controlPickerRequest
         if (!next.length) return
         picker = next === "none" ? "" : next
-        GlobalStates.irisControlPickerRequest = ""
+        IrisState.controlPickerRequest = ""
     }
     Component.onCompleted: takePickerRequest()
     Connections {
-        target: GlobalStates
-        function onIrisControlPickerRequestChanged() { root.takePickerRequest() }
+        target: IrisState
+        function onControlPickerRequestChanged() { root.takePickerRequest() }
     }
     function saveActions(list) { Config.setNestedValue("hpos.controlCenter.actions", list) }
     function moveAction(index, step) {

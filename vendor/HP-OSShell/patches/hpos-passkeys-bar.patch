@@ -1,44 +1,62 @@
---- a/modules/iris/pieces/IrisPieces.qml
-+++ b/modules/iris/pieces/IrisPieces.qml
-@@ -31,6 +31,7 @@
-         { id: "weather", label: "Weather", description: "The sky now; its card holds the details.", card: true },
-         { id: "notifications", label: "Notifications", description: "A count of unread notifications; its card lists them.", card: true },
-         { id: "controls", label: "Controls", description: "Opens the Control Center out of the bubble.", card: false },
-+        { id: "passkeys", label: "Passkeys", description: "HP-OS unattended passkeys, TPM 2.0 wallet auto-open, and Escape Valve.", card: false },
-         { id: "sound", label: "Sound", description: "Output level as a ring; scroll to change it. Its card holds devices and apps.", card: true },
-         { id: "mic", label: "Microphone", description: "Input level as a ring; scroll to change it. Its card holds the inputs.", card: true },
-         { id: "tools", label: "Timers", description: "Countdown presets, Focus and the stopwatch.", card: true },
-@@ -216,10 +217,11 @@
-     // Pieces whose resting face is a glyph, so it can be chosen. Pieces that draw a
-     // figure, a ring or a count (clock, battery, sound, network strength…) are left
-     // out: their face carries state, not an affordance.
--    readonly property var iconKinds: ["controls", "tools", "focus", "notifications", "bluetooth", "updates", "anime", "watching"]
-+    readonly property var iconKinds: ["controls", "passkeys", "tools", "focus", "notifications", "bluetooth", "updates", "anime", "watching"]
-     readonly property var icons: Config.options?.iris?.pieces?.icons ?? []
-     function defaultGlyph(kind: string): string {
-         if (kind === "controls") return HposTokens.active ? "tune" : Network.wifiEnabled ? "wifi" : "tune"
-+        if (kind === "passkeys") return "verified_user"
-         if (kind === "tools") return "timer"
-         if (kind === "focus") return "bedtime"
-         if (kind === "notifications") return "notifications"
+diff --git a/modules/iris/bar/IrisIsland.qml b/modules/iris/bar/IrisIsland.qml
+index 2364275..3213609 100644
+--- a/modules/iris/bar/IrisIsland.qml
++++ b/modules/iris/bar/IrisIsland.qml
+@@ -970,7 +970,7 @@ Item {
+         if (root.rightSatelliteRest && IrisStyle.cluster && root.trailingKind === kind) return true
+         return root.leftSatelliteRest && kind === "media" && root.leftKind === "media"
+     }
+-    readonly property var hposStatusPieces: HposTokens.active ? ["network", "sound", "controls"] : []
++    readonly property var hposStatusPieces: HposTokens.active ? ["passkeys", "network", "sound", "controls"] : []
+     readonly property var barPieces: {
+         const carried = IrisPieces.carriedBy(Config.options?.iris?.bubbles, IrisStyle.structuralValue("bar.pieces", []))
+         for (const kind of root.hposStatusPieces.concat(root.absorbedPieces)) if (!carried.includes(kind)) carried.push(kind)
+@@ -1276,6 +1276,11 @@ Item {
+         return kind === "controls" && root.focusedOutput && GlobalStates.controlPanelOpen && !root.expanded
+     }
+     function activatePiece(kind: string, part): void {
++        if (kind === "passkeys") {
++            IrisState.controlPickerRequest = "passkeys"
++            root.openControlCenterFrom(part)
++            return
++        }
+         if (IrisPieces.act(kind, root.targetScreen?.name ?? "")) return
+         if (root.opensCards && root.cardKinds.includes(kind) && part) {
+             root.toggleBubbleCard(kind, part, "island-piece-" + kind)
+diff --git a/modules/iris/components/IrisBubbleFace.qml b/modules/iris/components/IrisBubbleFace.qml
+index 86b90c7..bca32d8 100644
 --- a/modules/iris/components/IrisBubbleFace.qml
 +++ b/modules/iris/components/IrisBubbleFace.qml
-@@ -281,6 +281,14 @@
-             fill: 0
-             iconSize: 19 * root.d
+@@ -273,7 +273,7 @@ Item {
+             anchors.fill: parent
+             sourceComponent: root.inline && root.kind !== "visualizer" ? inlineBody : ({
+                 media: mediaBody, timer: timerBody, task: taskBody, record: recordBody, trayApp: trayAppBody,
+-                app: appBody, controls: controlsBody, tools: toolsBody, tray: trayBody, sound: soundBody, mic: soundBody,
++                app: appBody, controls: controlsBody, passkeys: passkeysBody, tools: toolsBody, tray: trayBody, sound: soundBody, mic: soundBody,
+                 weather: weatherBody, calendar: calendarBody, clock: clockBody, battery: batteryBody, focus: focusBody,
+                 network: networkBody, bluetooth: bluetoothBody, vitals: vitalsBody, workspaces: workspacesBody,
+                 updates: updatesBody, visualizer: visualizerBody, vpn: vpnBody, shellUpdate: shellUpdateBody,
+@@ -491,6 +491,19 @@ Item {
+                 }
+             }
          }
-+        Glyph {
-+            visible: root.kind === "passkeys"
-+            anchors.centerIn: parent
-+            text: IrisPieces.glyphOf("passkeys", "")
-+            fill: 0
-+            iconSize: 19 * root.d
-+            color: IrisStyle.accent
++        Component {
++            id: passkeysBody
++            Item {
++                Glyph {
++                    visible: root.kind === "passkeys"
++                    anchors.centerIn: parent
++                    text: IrisPieces.glyphOf("passkeys", "")
++                    fill: 0
++                    iconSize: 19 * root.d
++                    color: IrisStyle.accent
++                }
++            }
 +        }
-         readonly property int toolsMinutesLeft: root.kind !== "tools" ? -1 : root.timerKind === "pomodoro" ? Math.ceil(TimerService.pomodoroSecondsLeft / 60)
-             : root.timerKind === "countdown" ? Math.ceil(TimerService.countdownSecondsLeft / 60) : -1
-         Ring {
-@@ -902,6 +910,7 @@
+         Component {
+             id: toolsBody
+             Item {
+@@ -1205,6 +1218,7 @@ Item {
  
      Accessible.role: Accessible.Button
      Accessible.name: root.kind === "controls" ? Translation.tr("Quick controls")
@@ -46,26 +64,47 @@
          : root.kind === "notifications" ? Translation.tr("Notifications")
          : root.kind === "tray" ? Translation.tr("Tray")
          : root.kind === "trayApp" ? String(root.trayItem?.tooltipTitle || root.trayItem?.title || root.trayItem?.id || "")
---- a/modules/iris/bar/IrisIsland.qml
-+++ b/modules/iris/bar/IrisIsland.qml
-@@ -626,7 +626,7 @@
-         if (root.rightSatelliteRest && IrisStyle.cluster && root.trailingKind === kind) return true
-         return root.leftSatelliteRest && kind === "media"
-     }
--    readonly property var hposStatusPieces: HposTokens.active ? ["network", "sound", "controls"] : []
-+    readonly property var hposStatusPieces: HposTokens.active ? ["passkeys", "network", "sound", "controls"] : []
-     readonly property var barPieces: {
-         const carried = IrisPieces.carriedBy(Config.options?.iris?.bubbles, IrisStyle.structuralValue("bar.pieces", []))
-         for (const kind of root.hposStatusPieces.concat(root.absorbedPieces)) if (!carried.includes(kind)) carried.push(kind)
-@@ -926,6 +926,11 @@
-         return kind === "controls" && root.focusedOutput && GlobalStates.controlPanelOpen && !root.expanded
-     }
-     function activatePiece(kind: string, part): void {
-+        if (kind === "passkeys") {
-+            GlobalStates.irisControlPickerRequest = "passkeys"
-+            root.openControlCenterFrom(part)
-+            return
-+        }
-         if (root.opensCards && root.cardKinds.includes(kind) && part) {
-             root.toggleBubbleCard(kind, part, "island-piece-" + kind)
-             return
+diff --git a/modules/iris/pieces/IrisPieces.qml b/modules/iris/pieces/IrisPieces.qml
+index 6c5b6f9..b3708fb 100644
+--- a/modules/iris/pieces/IrisPieces.qml
++++ b/modules/iris/pieces/IrisPieces.qml
+@@ -49,6 +49,7 @@ QtObject {
+         { id: "weather", label: "Weather", description: "The sky now; its card holds the details.", card: true },
+         { id: "notifications", label: "Notifications", description: "A count of unread notifications; its card lists them.", card: true },
+         { id: "controls", label: "Controls", description: "Opens the Control Center out of the bubble.", card: false },
++        { id: "passkeys", label: "Passkeys", description: "HP-OS unattended passkeys, TPM 2.0 wallet auto-open, and Escape Valve.", card: false },
+         { id: "sound", label: "Sound", description: "Volume as a ring; scroll to change it.", card: true },
+         { id: "mic", label: "Microphone", description: "Mic level as a ring; scroll to change it.", card: true },
+         { id: "tools", label: "Timers", description: "Countdown presets, Focus and the stopwatch.", card: true },
+@@ -265,7 +266,7 @@ QtObject {
+     // accent, so a bar reads by group and never as one colour per piece.
+     readonly property var barGroups: [
+         { id: "place", label: "Time and place", tone: 0, kinds: ["island", "workspaces", "window", "time", "clock", "calendar", "weather", "divider", "leftPanel", "rightPanel"] },
+-        { id: "status", label: "Status", tone: 0.5, kinds: ["notifications", "controls", "sound", "mic", "network", "bluetooth", "vpn",
++        { id: "status", label: "Status", tone: 0.5, kinds: ["notifications", "controls", "passkeys", "sound", "mic", "network", "bluetooth", "vpn",
+             "battery", "keyboard", "vitals", "updates", "shellUpdate", "traffic"] },
+         { id: "tools", label: "Media and tools", tone: 1, kinds: ["media", "visualizer", "tray", "tools", "focus", "awake", "nightLight",
+             "capture", "wallpaper", "power", "anime", "watching", "dockApps"] }
+@@ -296,7 +297,7 @@ QtObject {
+     // The glyph that names a piece in a list (Edit Mode's library, the bar's arrangement): the one chosen for it, else
+     // its own. A list keeps it still; the bar's face may turn with the piece's state.
+     readonly property var listGlyphs: ({ divider: "horizontal_distribute", leftPanel: "left_panel_open", rightPanel: "right_panel_open", traffic: "network_check", dockApps: "apps", island: "pill", window: "select_window", time: "nest_clock_farsight_digital",
+-        weather: "wb_sunny", notifications: "notifications", controls: "tune", sound: "volume_up", mic: "mic", tools: "timer",
++        weather: "wb_sunny", notifications: "notifications", controls: "tune", passkeys: "verified_user", sound: "volume_up", mic: "mic", tools: "timer",
+         media: "play_circle", visualizer: "graphic_eq", tray: "widgets", calendar: "calendar_month", clock: "schedule",
+         battery: "battery_full", focus: "bedtime", awake: "coffee", nightLight: "nightlight", capture: "screenshot_region",
+         keyboard: "keyboard", wallpaper: "wallpaper", power: "power_settings_new", network: "wifi", bluetooth: "bluetooth",
+@@ -315,11 +316,12 @@ QtObject {
+     // Pieces whose resting face is a glyph, so it can be chosen. Pieces that draw a
+     // figure, a ring or a count (clock, battery, sound, network strength…) are left
+     // out: their face carries state, not an affordance.
+-    readonly property var iconKinds: ["controls", "tools", "focus", "notifications", "bluetooth", "updates", "anime", "watching",
++    readonly property var iconKinds: ["controls", "passkeys", "tools", "focus", "notifications", "bluetooth", "updates", "anime", "watching",
+         "awake", "nightLight", "capture", "power"]
+     readonly property var icons: Config.options?.iris?.pieces?.icons ?? []
+     function defaultGlyph(kind: string): string {
+         if (kind === "controls") return HposTokens.active ? "tune" : Network.wifiEnabled ? "wifi" : "tune"
++        if (kind === "passkeys") return "verified_user"
+         if (kind === "tools") return "timer"
+         if (kind === "focus") return "bedtime"
+         if (kind === "notifications") return "notifications"

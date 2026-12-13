@@ -1,16 +1,66 @@
+diff --git a/modules/iris/bar/IrisBar.qml b/modules/iris/bar/IrisBar.qml
+index b17189c..c539248 100644
+--- a/modules/iris/bar/IrisBar.qml
++++ b/modules/iris/bar/IrisBar.qml
+@@ -1516,6 +1516,7 @@ Scope {
+                     screenData: barWindow.screen
+                     islandShapes: islandLoader.item?.fieldShapes ?? []
+                     dockShapes: dockLoader.item?.bodyShape ?? []
++                    avoidShapes: controlCentreLoader.item?.fieldShapes ?? []
+                 }
+ 
+                 Loader {
+diff --git a/modules/iris/control/IrisControlCenter.qml b/modules/iris/control/IrisControlCenter.qml
+index 83ac7f0..20850fb 100644
+--- a/modules/iris/control/IrisControlCenter.qml
++++ b/modules/iris/control/IrisControlCenter.qml
+@@ -142,7 +142,7 @@ Item {
+         light: IrisStyle.surfaceLight("controlCenter", IrisStyle.wallpaperLight)
+         lightFrom: root.placement ? (root.placement.sideways ? (root.placement.towardsLeft ? "right" : "left") : (root.placement.towardsUp ? "bottom" : "top"))
+             : root.islandSide ? root.islandEdge : root.barBottom ? "bottom" : "top"
+-        x: root.placement ? root.placement.x
++        x: root.hposFamily ? Math.max(16 * IrisStyle.density, root.width - width - 16 * IrisStyle.density) : root.placement ? root.placement.x
+             : root.islandSide && root.islandBody ? (root.islandEdge === "left"
+                 ? root.islandBody.x + root.islandBody.width - IrisStyle.weld
+                 : root.islandBody.x - width + IrisStyle.weld)
+@@ -150,7 +150,7 @@ Item {
+             ? Math.max(root.edgeLeft, Math.min(root.width - width - root.edgeRight,
+                 root.positionOrigin.x + root.positionOrigin.width / 2 - width / 2))
+             : (root.width - width) / 2
+-        y: root.placement ? root.placement.y
++        y: root.hposFamily ? Math.max(IrisFrame.safeInset("top", root.screenName) + 16 * IrisStyle.density, root.height - height - IrisFrame.safeInset("bottom", root.screenName) - 16 * IrisStyle.density) : root.placement ? root.placement.y
+             : root.holding ? Math.max(12, Math.min(root.heldTop, root.height - height - root.edgeGap))
+             : root.islandSide ? Math.round(Math.max(IrisFrame.safeInset("top", root.screenName) + root.edge, Math.min(root.height - height - IrisFrame.safeInset("bottom", root.screenName) - root.edge,
+                 (root.positionOrigin ? root.positionOrigin.y + root.positionOrigin.height / 2 : (root.islandBody ? root.islandBody.y + root.islandBody.height / 2 : root.height / 2)) - height / 2)))
+@@ -161,10 +161,10 @@ Item {
+         onYChanged: if (!root.holding) root.heldTop = panel.y
+         width: root.panelWidth
+         readonly property real room: {
+-            const top = IrisFrame.safeInset("top", root.screenName) + Math.round(8 * IrisStyle.density)
+-            const bottom = IrisFrame.safeInset("bottom", root.screenName) + Math.round(8 * IrisStyle.density)
++            const top = IrisFrame.safeInset("top", root.screenName) + Math.round((root.hposFamily ? 16 : 8) * IrisStyle.density)
++            const bottom = IrisFrame.safeInset("bottom", root.screenName) + Math.round((root.hposFamily ? 16 : 8) * IrisStyle.density)
+             const body = root.islandBody
+-            if (root.placement || root.islandSide || !body) return root.height - top - bottom
++            if (root.hposFamily || root.placement || root.islandSide || !body) return root.height - top - bottom
+             return root.barBottom ? body.y - top : root.height - (body.y + body.height) - bottom
+         }
+         height: Math.min(panel.room, contents.contentHeight + root.contentPadding * 2)
+diff --git a/modules/iris/notificationPopup/IrisBanners.qml b/modules/iris/notificationPopup/IrisBanners.qml
+index 1d230fe..c20b78d 100644
 --- a/modules/iris/notificationPopup/IrisBanners.qml
 +++ b/modules/iris/notificationPopup/IrisBanners.qml
-@@ -25,6 +25,9 @@
+@@ -30,6 +30,9 @@ Item {
          && (root.popups.length > 0 || exitLinger.running)
      readonly property var hitRect: root.present && popupColumn.contentHeight > 0
          ? { x: popupColumn.x, y: popupColumn.y, width: popupColumn.width, height: popupColumn.height } : null
 +    readonly property bool hposFamily: Config.options?.panelFamily === "hpos"
 +    readonly property real hposGap: Math.round(16 * root.d)
-+    readonly property real hposBottom: IrisFrame.safeClear("bottom") + root.hposGap
++    readonly property real hposBottom: IrisFrame.safeInset("bottom", root.screenName) + root.hposGap
      readonly property var options: Config.options?.iris?.notifications ?? ({})
      readonly property var barOptions: Config.options?.iris?.bar ?? ({})
      readonly property string islandEdge: IrisFrame.islandEdge
-@@ -56,6 +59,11 @@
+@@ -92,6 +95,11 @@ Item {
      }
      // The Island's live bodies (its chassis and page, not its satellites), from the chassis field.
      property var islandShapes: []
@@ -22,58 +72,69 @@
      // Below whatever the Island takes up now, expanded included and while it moves, never over it.
      readonly property real islandClear: {
          if (root.islandSide) return 0
-@@ -86,12 +94,12 @@
- 
-     ListView {
-         id: popupColumn
--        x: Math.round(root.islandEdge === "left" ? root.sideGap
-+        x: root.hposFamily ? Math.max(root.hposGap, parent.width - width - root.hposRight) : Math.round(root.islandEdge === "left" ? root.sideGap
+@@ -114,16 +122,18 @@ Item {
+             : (root.width - popupColumn.width) / 2
+         readonly property real placedInset: Math.max(IrisFrame.safeInset(root.placedTop ? "top" : "bottom", root.screenName),
+             root.bodiesReach(popupColumn.placedX, popupColumn.placedX + popupColumn.width)) + root.placedGap
+-        x: Math.round(root.placed ? popupColumn.placedX
++        x: root.hposFamily ? Math.max(root.hposGap, parent.width - width - root.hposRight)
++            : Math.round(root.placed ? popupColumn.placedX
+             : root.designed ? IrisFrame.safeInset("left", root.screenName) + root.designMargin
+             : root.islandEdge === "left" ? root.sideGap
              : root.islandEdge === "right" ? parent.width - width - root.sideGap : (parent.width - width) / 2)
--        y: Math.round(root.islandSide ? IrisFrame.safeInset("top") + Math.round(12 * root.d)
-+        y: root.hposFamily ? Math.max(root.hposGap, parent.height - height - root.hposBottom) : Math.round(root.islandSide ? IrisFrame.safeInset("top") + Math.round(12 * root.d)
+-        y: Math.round(root.placed ? (root.placedTop ? popupColumn.placedInset : parent.height - height - popupColumn.placedInset)
++        y: root.hposFamily ? Math.max(root.hposGap, parent.height - height - root.hposBottom)
++            : Math.round(root.placed ? (root.placedTop ? popupColumn.placedInset : parent.height - height - popupColumn.placedInset)
+             : root.designed ? parent.height - height - IrisFrame.safeInset("bottom", root.screenName) - root.designMargin
+             : root.islandSide ? IrisFrame.safeInset("top", root.screenName) + Math.round(12 * root.d)
              : root.barTop ? Math.max(root.edgeOffset + IrisFrame.band, root.islandClear)
              : parent.height - height - Math.max(root.edgeOffset + IrisFrame.band, root.islandClear))
--        verticalLayoutDirection: root.barTop ? ListView.TopToBottom : ListView.BottomToTop
-+        verticalLayoutDirection: !root.hposFamily && root.barTop ? ListView.TopToBottom : ListView.BottomToTop
+-        verticalLayoutDirection: popupColumn.fromBottom ? ListView.BottomToTop : ListView.TopToBottom
++        verticalLayoutDirection: (root.hposFamily || popupColumn.fromBottom) ? ListView.BottomToTop : ListView.TopToBottom
          width: Math.min(root.popupWidth - 16, parent.width - 16)
          height: Math.max(1, popupColumn.contentHeight)
          spacing: 8 * root.d
-@@ -143,7 +151,7 @@
+@@ -179,7 +189,7 @@ Item {
              property real leave: 0
              readonly property bool swiped: Math.abs(banner.swipe) > 1
              readonly property real bloom: Math.min(banner.appear, banner.swiped ? 1 : 1 - banner.leave)
--            readonly property bool meltsIntoIsland: root.island !== null && !root.islandSide
-+            readonly property bool meltsIntoIsland: !root.hposFamily && root.island !== null && !root.islandSide
+-            readonly property bool meltsIntoIsland: root.island !== null && !root.islandSide && !root.designed && !root.placed
++            readonly property bool meltsIntoIsland: !root.hposFamily && root.island !== null && !root.islandSide && !root.designed && !root.placed
              // Measured a tick later: wrapped text re-measures inside the layout while the plate's height is read.
-             readonly property real measuredHeight: content.implicitHeight + 24 * root.d
+             readonly property real measuredHeight: root.designed ? (designBanner.item?.implicitHeight ?? 0) : content.implicitHeight + 24 * root.d
              property real fullHeight: banner.measuredHeight
-@@ -193,19 +201,19 @@
-             Component.onDestruction: if (banner.bodyKey) root.publish(banner.bodyKey, null)
+@@ -230,13 +240,13 @@ Item {
              Rectangle {
                  id: plate
--                width: Math.round(root.bubbleSize + (banner.width - root.bubbleSize) * banner.bloom)
--                height: Math.round(root.bubbleSize + (banner.fullHeight - root.bubbleSize) * banner.bloom)
-+                width: root.hposFamily ? banner.width : Math.round(root.bubbleSize + (banner.width - root.bubbleSize) * banner.bloom)
-+                height: root.hposFamily ? banner.fullHeight : Math.round(root.bubbleSize + (banner.fullHeight - root.bubbleSize) * banner.bloom)
+                 // A Design's banner sweeps in from the edge it gathers on at its full size.
+-                width: root.designed ? banner.width : Math.round(root.bubbleSize + (banner.width - root.bubbleSize) * banner.bloom)
+-                height: root.designed ? banner.fullHeight : Math.round(root.bubbleSize + (banner.fullHeight - root.bubbleSize) * banner.bloom)
++                width: (root.hposFamily || root.designed) ? banner.width : Math.round(root.bubbleSize + (banner.width - root.bubbleSize) * banner.bloom)
++                height: (root.hposFamily || root.designed) ? banner.fullHeight : Math.round(root.bubbleSize + (banner.fullHeight - root.bubbleSize) * banner.bloom)
                  clip: true
--                x: Math.round((banner.width - width) / 2 + banner.swipe)
-+                x: Math.round((root.hposFamily ? (1 - banner.bloom) * 32 * root.d : (banner.width - width) / 2) + banner.swipe)
+                 // Placed in a corner it grows from that side and slides in from the edge beyond it, like a Design's.
+                 readonly property int sweep: root.placed ? root.placedSide : root.designed ? -1 : 0
+-                x: Math.round((banner.width - width) * (root.placed ? (root.placedSide + 1) / 2 : 0.5) + banner.swipe
+-                    + plate.sweep * (1 - banner.bloom) * 48 * root.d)
++                x: Math.round((root.hposFamily ? (1 - banner.bloom) * 32 * root.d
++                    : (banner.width - width) * (root.placed ? (root.placedSide + 1) / 2 : 0.5) + plate.sweep * (1 - banner.bloom) * 48 * root.d) + banner.swipe)
                  readonly property real islandLift: {
                      void (banner.y + popupColumn.y + popupColumn.contentY + popupColumn.height)
-                     if (!banner.meltsIntoIsland) return root.barTop ? -18 * root.d : 18 * root.d
+                     if (root.placed) return root.placedSide !== 0 ? 0 : root.placedTop ? -18 * root.d : 18 * root.d
+@@ -244,9 +254,9 @@ Item {
                      const at = banner.mapToItem(root, 0, 0)
                      return (root.island.y + root.island.height / 2) - (at.y + root.bubbleSize / 2)
                  }
--                y: Math.round(plate.islandLift * (1 - banner.bloom))
-+                y: root.hposFamily ? 0 : Math.round(plate.islandLift * (1 - banner.bloom))
+-                y: root.designed ? 0 : Math.round(plate.islandLift * (1 - banner.bloom))
++                y: (root.hposFamily || root.designed) ? 0 : Math.round(plate.islandLift * (1 - banner.bloom))
                  opacity: Math.min(1, banner.bloom * 3) * banner.fade
 -                radius: Math.min(height / 2, root.bubbleSize / 2 + (Math.round(22 * root.d) - root.bubbleSize / 2) * banner.bloom)
 +                radius: root.hposFamily ? 18 * root.d : Math.min(height / 2, root.bubbleSize / 2 + (Math.round(22 * root.d) - root.bubbleSize / 2) * banner.bloom)
-                 color: "transparent"
-                 border.width: banner.critical ? 1 : 0
-                 border.color: IrisStyle.tintBorder(IrisStyle.danger)
-@@ -275,7 +283,7 @@
-                             color: IrisStyle.subtext
+                 color: root.overPlace && !root.designed ? IrisStyle.surfaceOpaque : "transparent"
+                 border.width: banner.critical && !root.designed ? 1 : root.overPlace && !root.designed ? 1 : 0
+                 border.color: banner.critical ? IrisStyle.tintBorder(IrisStyle.danger) : IrisStyle.hairline
+@@ -331,7 +341,7 @@ Item {
+                             color: IrisStyle.textSecondary
                              font.pixelSize: IrisStyle.typeLabel
                              wrapMode: Text.Wrap
 -                            maximumLineCount: banner.hovered ? 8 : 2
@@ -81,81 +142,81 @@
                              elide: Text.ElideRight
                          }
                          IrisText {
-@@ -298,7 +306,7 @@
+@@ -356,7 +366,7 @@ Item {
                                      id: actionButton
                                      required property var modelData
                                      implicitHeight: Math.round(28 * root.d)
 -                                    implicitWidth: actionLabel.implicitWidth + 24 * root.d
 +                                    implicitWidth: root.hposFamily ? Math.min(parent.width, actionLabel.implicitWidth + 24 * root.d) : actionLabel.implicitWidth + 24 * root.d
-                                     buttonRadius: height / 2
-                                     buttonRadiusPressed: height / 2
+                                     buttonRadius: IrisStyle.capsule(height)
+                                     buttonRadiusPressed: IrisStyle.capsule(height)
                                      colBackground: IrisStyle.fill
-@@ -307,6 +315,8 @@
-                                     onClicked: Notifications.attemptInvokeAction(banner.notification.notificationId, actionButton.modelData.identifier)
+@@ -366,6 +376,8 @@ Item {
                                      IrisText {
                                          id: actionLabel
+                                         anchors.centerIn: parent
 +                                        width: root.hposFamily ? Math.min(implicitWidth, parent.width - 24 * root.d) : implicitWidth
 +                                        elide: Text.ElideRight
-                                         anchors.centerIn: parent
                                          text: String(actionButton.modelData.text ?? "")
                                          font.pixelSize: IrisStyle.typeMeta
+                                         font.weight: IrisStyle.weight(Font.Medium)
+diff --git a/modules/iris/notificationPopup/IrisNotificationPopup.qml b/modules/iris/notificationPopup/IrisNotificationPopup.qml
+index e49e6a1..0196310 100644
 --- a/modules/iris/notificationPopup/IrisNotificationPopup.qml
 +++ b/modules/iris/notificationPopup/IrisNotificationPopup.qml
-@@ -18,6 +18,9 @@
+@@ -20,6 +20,9 @@ import qs.modules.iris.state
  
  PanelWindow {
      id: root
 +    readonly property bool hposFamily: Config.options?.panelFamily === "hpos"
 +    readonly property real hposGap: Math.round(16 * root.d)
-+    readonly property real hposBottom: IrisFrame.safeClear("bottom") + root.hposGap
++    readonly property real hposBottom: IrisFrame.safeInset("bottom", root.screen?.name ?? "") + root.hposGap
      readonly property var options: Config.options?.iris?.notifications ?? ({})
      readonly property var barOptions: Config.options?.iris?.bar ?? ({})
      readonly property bool barTop: String(root.barOptions?.position ?? "top") === "top"
-@@ -41,7 +44,8 @@
-     WlrLayershell.layer: WlrLayer.Overlay
-     WlrLayershell.namespace: "quickshell:iris-notifications"
-     anchors {
--        top: true
-+        top: !root.hposFamily
-+        bottom: root.hposFamily
-         left: true
-         right: true
+@@ -31,7 +34,7 @@ PanelWindow {
+         return ["topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"].includes(value) ? value : "island"
      }
-@@ -53,7 +57,7 @@
+     readonly property bool placed: root.position !== "island"
+-    readonly property bool fromBottom: root.placed && root.position.startsWith("bottom")
++    readonly property bool fromBottom: root.hposFamily || (root.placed && root.position.startsWith("bottom"))
+     readonly property int placedSide: root.position.endsWith("Left") ? -1 : root.position.endsWith("Right") ? 1 : 0
+     readonly property real topOffset: root.placed ? Math.round(12 * root.d) + IrisFrame.musicReach(root.fromBottom ? "bottom" : "top") : (root.barTop
+         ? (Number(root.barOptions?.height ?? 42) + ((root.barOptions?.notch ?? false) ? 0 : Number(root.barOptions?.margin ?? 8) * 2) + 10) * root.d
+@@ -68,7 +71,7 @@ PanelWindow {
      readonly property real popupWidth: Math.min(Math.max(260, (root.screen?.width ?? 1920) - 16),
          Math.max(340, Number(root.options?.width ?? 380) * root.d) + 16)
      implicitWidth: root.screen?.width ?? root.popupWidth
 -    implicitHeight: Math.min((root.screen?.height ?? 1080) * 0.8, root.topOffset + 3 * 250 * root.d)
 +    implicitHeight: root.hposFamily ? Math.min(root.screen?.height ?? 1080, popupColumn.contentHeight + root.hposBottom + root.hposGap) : Math.min((root.screen?.height ?? 1080) * 0.8, root.topOffset + 3 * 250 * root.d)
      mask: Region { item: popupColumn }
-     readonly property var island: GlobalStates.irisIslandGeometry?.[root.screen?.name ?? ""] ?? null
+     readonly property var island: IrisState.islandGeometry?.[root.screen?.name ?? ""] ?? null
      readonly property real bubbleSize: Math.round(44 * root.d)
-@@ -99,8 +103,13 @@
- 
+@@ -100,10 +103,12 @@ PanelWindow {
      ListView {
+         IrisScrollFeel {}
          id: popupColumn
--        anchors.top: parent.top
--        anchors.horizontalCenter: parent.horizontalCenter
-+        anchors.top: root.hposFamily ? undefined : parent.top
-+        anchors.horizontalCenter: root.hposFamily ? undefined : parent.horizontalCenter
-+        anchors.right: root.hposFamily ? parent.right : undefined
-+        anchors.rightMargin: root.hposGap
-+        anchors.bottom: root.hposFamily ? parent.bottom : undefined
-+        anchors.bottomMargin: root.hposBottom
-+        verticalLayoutDirection: root.hposFamily ? ListView.BottomToTop : ListView.TopToBottom
-         anchors.topMargin: root.topOffset
+-        x: Math.round(root.placedSide < 0 ? Math.round(12 * root.d) + IrisFrame.musicReach("left")
++        x: root.hposFamily ? Math.max(root.hposGap, parent.width - width - root.hposGap)
++            : Math.round(root.placedSide < 0 ? Math.round(12 * root.d) + IrisFrame.musicReach("left")
+             : root.placedSide > 0 ? parent.width - width - Math.round(12 * root.d) - IrisFrame.musicReach("right")
+             : (parent.width - width) / 2)
+-        y: Math.round(root.fromBottom ? parent.height - height - root.topOffset : root.topOffset)
++        y: root.hposFamily ? Math.max(root.hposGap, parent.height - height - root.hposBottom)
++            : Math.round(root.fromBottom ? parent.height - height - root.topOffset : root.topOffset)
+         verticalLayoutDirection: root.fromBottom ? ListView.BottomToTop : ListView.TopToBottom
          width: Math.min(root.popupWidth - 16, parent.width - 16)
          height: Math.max(1, popupColumn.contentHeight)
-@@ -160,7 +169,7 @@
+@@ -184,7 +189,7 @@ PanelWindow {
              property real leave: 0
              readonly property bool swiped: Math.abs(banner.swipe) > 1
              readonly property real bloom: Math.min(banner.appear, banner.swiped ? 1 : 1 - banner.leave)
--            readonly property bool meltsIntoIsland: root.barTop && root.island !== null
-+            readonly property bool meltsIntoIsland: !root.hposFamily && root.barTop && root.island !== null
+-            readonly property bool meltsIntoIsland: root.barTop && root.island !== null && !root.placed
++            readonly property bool meltsIntoIsland: !root.hposFamily && root.barTop && root.island !== null && !root.placed
              // Measured a tick later: wrapped text re-measures inside the layout while the plate's height is read.
              readonly property real measuredHeight: content.implicitHeight + 24 * root.d
              property real fullHeight: banner.measuredHeight
-@@ -219,16 +228,16 @@
+@@ -244,20 +249,20 @@ PanelWindow {
              }
              ClippingRectangle {
                  id: plate
@@ -164,70 +225,68 @@
 +                width: root.hposFamily ? banner.width : Math.round(root.bubbleSize + (banner.width - root.bubbleSize) * banner.bloom)
 +                height: root.hposFamily ? banner.fullHeight : Math.round(root.bubbleSize + (banner.fullHeight - root.bubbleSize) * banner.bloom)
                  clip: true
--                x: Math.round((banner.width - width) / 2 + banner.swipe)
-+                x: Math.round((root.hposFamily ? (1 - banner.bloom) * 32 * root.d : (banner.width - width) / 2) + banner.swipe)
+                 // Placed in a corner it grows from that side and slides in from the edge beyond it.
+-                x: Math.round((banner.width - width) * (root.placedSide + 1) / 2 + banner.swipe
+-                    + root.placedSide * (1 - banner.bloom) * 48 * root.d)
++                x: Math.round((root.hposFamily ? (1 - banner.bloom) * 32 * root.d
++                    : (banner.width - width) * (root.placedSide + 1) / 2 + root.placedSide * (1 - banner.bloom) * 48 * root.d) + banner.swipe)
                  readonly property real islandLift: banner.meltsIntoIsland
-                     ? (root.island.y + root.island.bubble / 2) - (popupColumn.y + banner.y + root.bubbleSize / 2) : -18 * root.d
--                y: Math.round(banner.meltsIntoIsland ? plate.islandLift * (1 - banner.bloom) : (1 - banner.bloom) * -18 * root.d)
-+                y: root.hposFamily ? 0 : Math.round(banner.meltsIntoIsland ? plate.islandLift * (1 - banner.bloom) : (1 - banner.bloom) * -18 * root.d)
+                     ? (root.island.y + root.island.bubble / 2) - (popupColumn.y + banner.y + root.bubbleSize / 2)
+                     : root.placedSide !== 0 ? 0 : root.fromBottom ? 18 * root.d : -18 * root.d
+-                y: Math.round(plate.islandLift * (1 - banner.bloom))
++                y: root.hposFamily ? 0 : Math.round(plate.islandLift * (1 - banner.bloom))
                  opacity: Math.min(1, banner.bloom * 3)
                      * (1 - Math.min(1, Math.abs(banner.swipe) / (banner.width * 0.6)))
--                radius: Math.min(height / 2, root.bubbleSize / 2 + (Math.round(22 * root.d) - root.bubbleSize / 2) * banner.bloom)
-+                radius: root.hposFamily ? 18 * root.d : Math.min(height / 2, root.bubbleSize / 2 + (Math.round(22 * root.d) - root.bubbleSize / 2) * banner.bloom)
+                 // Apple's Island: a capsule while it is one line, a deep round once it holds more.
+-                radius: Math.min(height / 2, root.bubbleSize / 2 + (Math.round(30 * root.d) - root.bubbleSize / 2) * banner.bloom)
++                radius: root.hposFamily ? 18 * root.d : Math.min(height / 2, root.bubbleSize / 2 + (Math.round(30 * root.d) - root.bubbleSize / 2) * banner.bloom)
                  color: IrisStyle.bodyClip
                  border.width: banner.critical ? 1 : 0
                  border.color: banner.critical ? IrisStyle.tintBorder(IrisStyle.danger)
-@@ -299,7 +308,7 @@
-                             color: IrisStyle.subtext
-                             font.pixelSize: IrisStyle.typeLabel
-                             wrapMode: Text.Wrap
--                            maximumLineCount: banner.hovered ? 8 : 2
-+                            maximumLineCount: root.hposFamily ? (banner.hovered ? 5 : 3) : (banner.hovered ? 8 : 2)
-                             elide: Text.ElideRight
+@@ -343,7 +348,7 @@ PanelWindow {
+                                 color: IrisStyle.textSecondary
+                                 font.pixelSize: banner.callStyle ? IrisStyle.typeMeta : IrisStyle.typeLabel
+                                 wrapMode: Text.Wrap
+-                                maximumLineCount: banner.hovered || banner.replying ? 8 : banner.callStyle ? 1 : 2
++                                maximumLineCount: root.hposFamily ? (banner.hovered || banner.replying ? 5 : 3) : (banner.hovered || banner.replying ? 8 : banner.callStyle ? 1 : 2)
+                                 elide: Text.ElideRight
+                             }
                          }
-                         IrisText {
-@@ -322,7 +331,7 @@
-                                     id: actionButton
-                                     required property var modelData
-                                     implicitHeight: Math.round(28 * root.d)
--                                    implicitWidth: actionLabel.implicitWidth + 24 * root.d
-+                                    implicitWidth: root.hposFamily ? Math.min(parent.width, actionLabel.implicitWidth + 24 * root.d) : actionLabel.implicitWidth + 24 * root.d
-                                     buttonRadius: height / 2
-                                     buttonRadiusPressed: height / 2
-                                     colBackground: IrisStyle.fill
-@@ -331,6 +340,8 @@
-                                     onClicked: Notifications.attemptInvokeAction(banner.notification.notificationId, actionButton.modelData.identifier)
-                                     IrisText {
-                                         id: actionLabel
-+                                        width: root.hposFamily ? Math.min(implicitWidth, parent.width - 24 * root.d) : implicitWidth
-+                                        elide: Text.ElideRight
-                                         anchors.centerIn: parent
-                                         text: String(actionButton.modelData.text ?? "")
-                                         font.pixelSize: IrisStyle.typeMeta
---- a/modules/iris/bar/IrisBar.qml
-+++ b/modules/iris/bar/IrisBar.qml
-@@ -1139,6 +1139,7 @@
-                     anchors.fill: parent
-                     screenData: barWindow.screen
-                     islandShapes: islandLoader.item?.fieldShapes ?? []
-+                    avoidShapes: controlCentreLoader.item?.fieldShapes ?? []
-                 }
- 
-                 Loader {
+@@ -512,7 +517,7 @@ PanelWindow {
+         property bool main: false
+         property string label: ""
+         implicitHeight: Math.round(32 * root.d)
+-        implicitWidth: capsuleRow.implicitWidth + 28 * root.d
++        implicitWidth: root.hposFamily && capsule.parent ? Math.min(capsule.parent.width, capsuleRow.implicitWidth + 28 * root.d) : capsuleRow.implicitWidth + 28 * root.d
+         buttonRadius: IrisStyle.capsule(height)
+         buttonRadiusPressed: IrisStyle.capsule(height)
+         colBackground: capsule.main ? IrisStyle.accent : IrisStyle.fill
+@@ -532,6 +537,8 @@ PanelWindow {
+             }
+             IrisText {
+                 anchors.verticalCenter: parent.verticalCenter
++                width: root.hposFamily ? Math.min(implicitWidth, Math.max(0, capsule.width - 28 * root.d - (capsule.glyph.length > 0 ? Math.round(16 * root.d) + 5 * root.d : 0))) : implicitWidth
++                elide: Text.ElideRight
+                 text: capsule.label
+                 color: capsule.main ? IrisStyle.onTintFor(IrisStyle.accent) : IrisStyle.text
+                 font.pixelSize: IrisStyle.typeLabel
+diff --git a/modules/iris/sidebar/IrisSidebar.qml b/modules/iris/sidebar/IrisSidebar.qml
+index 8723d1b..2a72326 100644
 --- a/modules/iris/sidebar/IrisSidebar.qml
 +++ b/modules/iris/sidebar/IrisSidebar.qml
-@@ -141,8 +141,9 @@
+@@ -140,9 +140,10 @@ PanelWindow {
+     }
      property bool engaged: false
      property real heldTop: 0
-     readonly property bool holding: !root.open || (root.engaged && frame.settled)
 +    readonly property bool hposNotifications: Config.options?.panelFamily === "hpos" && !root.left
+     readonly property bool holding: !root.open || (root.engaged && frame.settled)
      readonly property real alignedY: Math.round(root.topInset + (root.availableHeight - frame.height)
 -        * (root.options.alignment === "top" ? 0 : root.options.alignment === "bottom" ? 1 : 0.5))
 +        * (root.hposNotifications ? 1 : root.options.alignment === "top" ? 0 : root.options.alignment === "bottom" ? 1 : 0.5))
      Timer {
          interval: 320
          running: root.peek && !peekHover.hovered && frame.settled
-@@ -155,8 +156,8 @@
+@@ -155,8 +156,8 @@ PanelWindow {
      }
      Shortcut { sequence: "Ctrl+E"; enabled: root.open; onActivated: root.editing = !root.editing }
  
@@ -236,62 +295,30 @@
 +    readonly property real edgeGap: root.hposNotifications ? 16 * root.d : (root.notch ? 0 : 12 * root.d) + IrisFrame.band + root.edgeHeld
 +    readonly property real verticalGap: (root.hposNotifications ? 16 : 12) * root.d
      readonly property real notchOverflow: root.notch ? frame.radius : 0
-     readonly property real topInset: root.verticalGap + IrisFrame.safeInset("top")
-     readonly property real bottomInset: root.verticalGap + IrisFrame.safeInset("bottom")
-@@ -193,7 +194,7 @@
+     readonly property real topInset: root.verticalGap + IrisFrame.safeInset("top", root.outputName)
+     readonly property real bottomInset: root.verticalGap + IrisFrame.safeInset("bottom", root.outputName)
+@@ -197,7 +198,7 @@ PanelWindow {
          height: Math.round(Math.min(root.availableHeight * Math.max(0.45, Math.min(1, (root.options.height ?? 88) / 100)),
-             panelLayout.implicitHeight + 36 * root.d))
+             panelLayout.implicitHeight + 2 * panelLayout.edgePad))
          x: root.left ? root.edgeGap - root.notchOverflow : root.width - width - root.edgeGap + root.notchOverflow
 -        y: root.holding
 +        y: root.hposNotifications ? root.alignedY : root.holding
              ? Math.round(Math.max(root.topInset, Math.min(root.heldTop, root.topInset + root.availableHeight - height)))
              : root.alignedY
          onYChanged: if (!root.holding) root.heldTop = frame.y
---- a/modules/iris/control/IrisControlCenter.qml
-+++ b/modules/iris/control/IrisControlCenter.qml
-@@ -146,7 +146,7 @@
-         light: IrisStyle.surfaceLight("controlCenter", IrisStyle.wallpaperLight)
-         lightFrom: root.placement ? (root.placement.sideways ? (root.placement.towardsLeft ? "right" : "left") : (root.placement.towardsUp ? "bottom" : "top"))
-             : root.islandSide ? root.islandEdge : root.barBottom ? "bottom" : "top"
--        x: root.placement ? root.placement.x
-+        x: root.hposFamily ? Math.max(16 * IrisStyle.density, root.width - width - 16 * IrisStyle.density) : root.placement ? root.placement.x
-             : root.islandSide && root.islandBody ? (root.islandEdge === "left"
-                 ? root.islandBody.x + root.islandBody.width - IrisStyle.weld
-                 : root.islandBody.x - width + IrisStyle.weld)
-@@ -154,7 +154,7 @@
-             ? Math.max(root.edgeLeft, Math.min(root.width - width - root.edgeRight,
-                 root.positionOrigin.x + root.positionOrigin.width / 2 - width / 2))
-             : (root.width - width) / 2
--        y: root.placement ? root.placement.y
-+        y: root.hposFamily ? Math.max(IrisFrame.safeClear("top") + 16 * IrisStyle.density, root.height - height - IrisFrame.safeClear("bottom") - 16 * IrisStyle.density) : root.placement ? root.placement.y
-             : root.holding ? Math.max(12, Math.min(root.heldTop, root.height - height - root.edgeGap))
-             : root.islandSide ? Math.round(Math.max(IrisFrame.safeInset("top") + root.edge, Math.min(root.height - height - IrisFrame.safeInset("bottom") - root.edge,
-                 (root.positionOrigin ? root.positionOrigin.y + root.positionOrigin.height / 2 : (root.islandBody ? root.islandBody.y + root.islandBody.height / 2 : root.height / 2)) - height / 2)))
-@@ -165,10 +165,10 @@
-         onYChanged: if (!root.holding) root.heldTop = panel.y
-         width: root.panelWidth
-         readonly property real room: {
--            const top = IrisFrame.safeClear("top") + Math.round(8 * IrisStyle.density)
--            const bottom = IrisFrame.safeClear("bottom") + Math.round(8 * IrisStyle.density)
-+            const top = IrisFrame.safeClear("top") + Math.round((root.hposFamily ? 16 : 8) * IrisStyle.density)
-+            const bottom = IrisFrame.safeClear("bottom") + Math.round((root.hposFamily ? 16 : 8) * IrisStyle.density)
-             const body = root.islandBody
--            if (root.placement || root.islandSide || !body) return root.height - top - bottom
-+            if (root.hposFamily || root.placement || root.islandSide || !body) return root.height - top - bottom
-             return root.barBottom ? body.y - top : root.height - (body.y + body.height) - bottom
-         }
-         height: Math.min(panel.room, contents.contentHeight + root.contentPadding * 2)
+diff --git a/services/Notifications.qml b/services/Notifications.qml
+index c5ae23b..0a45c6a 100644
 --- a/services/Notifications.qml
 +++ b/services/Notifications.qml
-@@ -38,6 +38,7 @@
-                 ? Translation.tr("Open") : action.text,
+@@ -37,6 +37,7 @@ Singleton {
+             "text": action.text,
          })) ?? []
          property bool popup: false
 +        property bool panelUnread: false
          property bool isTransient: notification?.hints.transient ?? false
-         property string appIcon: notification?.appIcon ?? ""
+         property string appIcon: root.appIconOf(notification)
          property string appName: notification?.appName ?? ""
-@@ -62,6 +63,7 @@
+@@ -66,6 +67,7 @@ Singleton {
          }
          return {
              "notificationId": notif.notificationId,
@@ -299,7 +326,7 @@
              "actions": notif.actions,
              "appIcon": notif.appIcon,
              "appName": notif.appName,
-@@ -126,7 +128,7 @@
+@@ -131,7 +133,7 @@ Singleton {
      property int _manualUnreadCounter: 0
      readonly property int unread: (Config.options?.notifications?.useLegacyCounter ?? false)
                                      ? _manualUnreadCounter
@@ -308,8 +335,8 @@
  
      property var filePath: Directories.notificationsPath
      // Use the stable QtObject base type here. Inline component type identities
-@@ -277,6 +279,13 @@
-         return String(name ?? "").toLowerCase().replace(/[^a-z0-9]/g, "")
+@@ -309,6 +311,13 @@ Singleton {
+         return quiet.length > 0 && quiet.includes(root.appKey(notification))
      }
  
 +    // Route BlueBubbles through standard notification banners, history, and dock badges.
@@ -322,7 +349,7 @@
      function _notificationBlocked(notification): bool {
          const blocked = Config.options?.notifications?.blockedApps ?? []
          if (!blocked || blocked.length === 0)
-@@ -319,7 +328,7 @@
+@@ -354,7 +363,7 @@ Singleton {
      function countForApp(identifiers): int {
          const keys = (identifiers ?? []).map(root._normalizeAppKey).filter(k => k.length > 0)
          if (keys.length === 0) return 0
@@ -331,7 +358,7 @@
          for (const appName in groups) {
              if (keys.indexOf(root._normalizeAppKey(appName)) !== -1)
                  return groups[appName].notifications?.length ?? 0
-@@ -332,13 +341,14 @@
+@@ -367,13 +376,14 @@ Singleton {
          if (keys.length === 0) return
          let changed = false
          root.list.forEach((notif) => {
@@ -348,24 +375,24 @@
      }
  
      // Public API - use cached values
-@@ -467,8 +477,14 @@
-                     ? "notificationCritical" : "notification");
-             }
+@@ -528,8 +538,14 @@ Singleton {
+                         ? "notificationCritical" : "notification");
+                 }
  
--            // Popup
--            if (!root.popupInhibited) {
-+            const panelOnly = root._panelOnly(notification)
-+            if (panelOnly) {
-+                newNotifObject.panelUnread = true
-+                newNotifObject.isTransient = false
-+                if (Config.options?.notifications?.useLegacyCounter ?? false) root._manualUnreadCounter++
-+            }
-+            // Presentation-only policy never rejects the saved notification.
-+            if (!panelOnly && !root.popupInhibited) {
-                 newNotifObject.popup = true;
+-                // Popup
+-                if (!root.popupInhibited) {
++                const panelOnly = root._panelOnly(notification)
++                if (panelOnly) {
++                    newNotifObject.panelUnread = true
++                    newNotifObject.isTransient = false
++                    if (Config.options?.notifications?.useLegacyCounter ?? false) root._manualUnreadCounter++
++                }
++                // Presentation-only policy never rejects the saved notification.
++                if (!panelOnly && !root.popupInhibited) {
+                     newNotifObject.popup = true;
  
-                 const timeout = _timeoutForNotification(notification);
-@@ -491,6 +507,9 @@
+                     const timeout = _timeoutForNotification(notification);
+@@ -553,6 +569,9 @@ Singleton {
      }
  
      function markAllRead() {
@@ -375,11 +402,11 @@
          if (Config.options?.notifications?.useLegacyCounter ?? false) {
              // Legacy mode: just reset the manual counter
              root._manualUnreadCounter = 0;
-@@ -772,6 +791,7 @@
+@@ -850,6 +869,7 @@ Singleton {
              root.list = JSON.parse(fileContents).map((notif) => {
                  return notifComponent.createObject(root, {
                      "notificationId": notif.notificationId,
 +                    "panelUnread": notif.panelUnread ?? false,
                      "actions": [], // Notification actions are meaningless if they're not tracked by the server or the sender is dead
-                     "appIcon": notif.appIcon,
+                     "appIcon": root.appIconOf(notif),
                      "appName": notif.appName,

@@ -3,18 +3,22 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     inir = {
-      url = "github:snowarch/iNiR/48cdcecb0f6089cfbb7019054602eab28e154b3b";
+      url = "github:snowarch/iNiR/54e9b20dadeed232a8d83465373887153efe8e82";
+      flake = false;
+    };
+    inir-hub = {
+      url = "github:snowarch/inir-hub/c962ec61d2e4694557f2df6a77409c14563399ea";
       flake = false;
     };
   };
-  outputs = { self, nixpkgs, inir }:
+  outputs = { self, nixpkgs, inir, inir-hub }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       each = nixpkgs.lib.genAttrs systems;
     in {
       packages = each (system: let
         pkgs = nixpkgs.legacyPackages.${system};
-        package = pkgs.callPackage ./packaging/package.nix { inherit inir; };
+        package = pkgs.callPackage ./packaging/package.nix { inherit inir inir-hub; };
       in { default = package; hp-os = package; niri = package.niri; niri-stock = package.niriStock; touch-support = package.touchSupport; hp-os-input-backend = package.touchBackend; });
       apps = each (system: {
         default = { type = "app"; program = "${self.packages.${system}.default}/bin/hp-os"; };
@@ -81,7 +85,17 @@
             pamService = "login";
             assertions = "PASS";
           });
-        packaging = pkgs.runCommand "hp-os-packaging-tests" { nativeBuildInputs = [ pkgs.python3 pkgs.bash pkgs.coreutils pkgs.patch pkgs.nodejs ]; } ''
+        packaging = let
+          inirCombined = pkgs.runCommand "inir-with-hub-source" { nativeBuildInputs = [ pkgs.rsync ]; } ''
+            mkdir -p "$out"
+            rsync -a --chmod=u+w ${inir}/ "$out/"
+            for fam in iris ii waffle nihil; do
+              mkdir -p "$out/modules/$fam"
+              rsync -a --chmod=u+w ${inir-hub}/families/$fam/ "$out/modules/$fam/"
+            done
+            printf 'ii\niris\nnihil\nwaffle\n' > "$out/plugins.list"
+          '';
+        in pkgs.runCommand "hp-os-packaging-tests" { nativeBuildInputs = [ pkgs.python3 pkgs.bash pkgs.coreutils pkgs.patch pkgs.nodejs ]; } ''
           export HOME="$TMPDIR/home"
           mkdir -p "$HOME"
           cp -r ${./.} source
@@ -95,8 +109,8 @@
           python3 source/tests/test_files_profile.py
           python3 source/tests/test_recents.py
           python3 source/tests/test_unified_search.py
-          HP_OS_UPSTREAM=${inir} python3 source/tests/test_wallpaper_startup.py
-          HP_OS_UPSTREAM=${inir} python3 source/tests/test_hpos_contract.py
+          HP_OS_UPSTREAM=${inirCombined} python3 source/tests/test_wallpaper_startup.py
+          HP_OS_UPSTREAM=${inirCombined} python3 source/tests/test_hpos_contract.py
           touch "$out"
         '';
       });

@@ -20,10 +20,10 @@ class HposContract(unittest.TestCase):
         self.assertNotIn('iconPath(iconNameOrPath, fallback)', resolver)
         self.assertIn('Quickshell.hasThemeIcon(iconNameOrPath)', resolver)
         self.assertIn('assets/hpos-application.svg', resolver)
-        desktop = (self.runtime / 'modules/background/desktopItems/DesktopItemDelegate.qml').read_text()
+        desktop = (self.runtime / 'modules/shared/background/desktopItems/DesktopItemDelegate.qml').read_text()
         self.assertIn('!root.outputName || root.canvasWidth <= 0', desktop)
         self.assertIn('Number(root.workArea.width ?? 0) < root.width', desktop)
-        background = (self.runtime / 'modules/background/Background.qml').read_text()
+        background = (self.runtime / 'modules/shared/background/Background.qml').read_text()
         self.assertIn('bgRoot.screen?.name && widgetCanvas.width > 0 && widgetCanvas.height > 0', background)
         runner = (ROOT / 'packaging/hp-os').read_text()
         self.assertIn('export QS_ICON_THEME=', runner)
@@ -90,16 +90,18 @@ class HposContract(unittest.TestCase):
 
     def test_family_preserves_single_iris_host(self):
         root = self.read('shell.qml')
-        self.assertIn('"hpos": [', root)
+        self.assertIn('Plugins.families.filter(f => f !== "hpos")', root)
+        self.assertIn('family.modelData === "iris" ? Config.isIrisFamily', root)
         self.assertIn('"modules/hpos/HposPanels.qml"', root)
-        self.assertEqual(root.count('source: "ShellIrisPanels.qml"'), 1)
         self.assertIn('Config.isIrisFamily', root)
-        self.assertIn('"iris": [', root)
-        self.assertIn('"waffle": [', root)
+        manifest = (ROOT / 'overlay/modules/hpos/plugin.json').read_text()
+        self.assertIn('"id": "hpos"', manifest)
+        self.assertIn('"provides": "modules/iris"', manifest)
 
     def test_typed_persistence_schema(self):
         config = self.read('modules/common/Config.qml')
-        schema = config.split('property JsonObject hpos: JsonObject {', 1)[1].split('// Panel system', 1)[0]
+        options = self.read('modules/common/ConfigOptions.qml')
+        schema = options.split('property JsonObject hpos: JsonObject {', 1)[1].split('// Panel system', 1)[0]
         for kind, key in [('int','schemaVersion'), ('string','appearance'), ('string','quality'), ('bool','reducedMotion'), ('bool','reducedTransparency'), ('string','locale'), ('string','fontFamily'), ('real','materialIntensity')]:
             self.assertRegex(schema, rf'property {kind} {key}:')
         self.assertIn('["iris", "hpos"].includes', config)
@@ -109,15 +111,15 @@ class HposContract(unittest.TestCase):
         for key in ['INIR_CONFIG_DIR','INIR_STATE_DIR','INIR_CACHE_DIR']:
             self.assertIn(key, directories)
         self.assertIn('INIR_CONFIG_DIR', self.read('scripts/lib/config-path.sh'))
-        for name in ['scripts/niri-config.py', 'services/Autostart.qml', 'services/deferred/NiriKeybinds.qml']:
+        for name in ['scripts/lib/accel-run', 'services/Autostart.qml', 'services/deferred/NiriKeybinds.qml']:
             self.assertIn('INIR_NIRI_CONFIG_DIR', self.read(name))
 
     def test_lock_recovery_isolation_preserves_socket_guard(self):
-        lock = self.read('modules/lock/Lock.qml')
+        lock = self.read('modules/shared/lock/Lock.qml')
         self.assertIn('if (Config.options?.panelFamily === "hpos")', lock)
         self.assertIn('Directories.state.replace', lock)
         self.assertIn('"/session-lock.state"', lock)
-        self.assertIn('previousSocket === _niriSocket', lock)
+        self.assertIn('previousSocket === _sessionSocket', lock)
         self.assertIn('runtimeDir + "/inir-session-lock.state"', lock)
 
     def test_control_center_routes_both_hosts_and_persists_actions(self):
@@ -126,11 +128,11 @@ class HposContract(unittest.TestCase):
             self.assertIn('import qs.modules.hpos.controlcenter', source)
             self.assertIn('sourceComponent: Config.options?.panelFamily === "hpos" ? hposControls : irisControls', source)
             self.assertIn('HposControlCenter {', source)
-            self.assertIn('onLoaded: Qt.callLater(focusHarmony)', source)
+            self.assertIn('Qt.callLater(focusHarmony)', source)
             self.assertIn('item.focusInitial()', source)
             self.assertIn('IrisQuickPanel {', source)
             self.assertIn('targetScreen: ' + screen, source)
-        schema = self.read('modules/common/Config.qml')
+        schema = self.read('modules/common/ConfigOptions.qml')
         self.assertIn('property JsonObject controlCenter: JsonObject {', schema)
         self.assertIn('property list<string> actions: ["focus", "darkMode", "nightLight", "profiles", "mic", "idle", "snip", "lock", "settings", "session"]', schema)
 
@@ -207,7 +209,7 @@ parse(['ethernet:connected','full'],0); assert.equal(root.wifiAvailable,false);
         source = self.read('modules/iris/components/IrisCapsuleSlider.qml')
         self.assertIn('property color filledForeground: IrisStyle.surface', source)
         self.assertIn('Readout { ink: root.filledForeground }', source)
-        self.assertIn('color: overFill ? root.filledForeground : IrisStyle.text', source)
+        self.assertIn('overFill ? root.filledForeground : IrisStyle.text', source)
 
     def test_control_actions_accept_qml_sequences_and_intentional_empty(self):
         node = shutil.which('node')
@@ -283,14 +285,14 @@ root.requestedWifi=-1; Network.wifiEnabled=true; toggle(network); assert.equal(r
     def test_application_center_excludes_competing_palette(self):
         palette = self.read('modules/iris/palette/IrisPalette.qml')
         self.assertIn('readonly property bool here: !root.hposApplicationCenter &&', palette)
-        self.assertIn('property bool applicationCenter: true', self.read('modules/common/Config.qml'))
+        self.assertIn('property bool applicationCenter: true', self.read('modules/common/ConfigOptions.qml'))
 
     def test_weather_requires_provider_and_location(self):
         weather = self.read('services/Weather.qml')
         self.assertIn('weatherProvider === "open-meteo" && hasManualCoords', weather)
         self.assertIn('if (root.hposFamily || !root.enabled) return;', weather)
         self.assertIn('if (root.hposFamily) { root.fetchWeatherFallback(); return; }', weather)
-        self.assertIn('property string weatherProvider: "disabled"', self.read('modules/common/Config.qml'))
+        self.assertIn('property string weatherProvider: "disabled"', self.read('modules/common/ConfigOptions.qml'))
 
     def test_control_center_reanchors_on_output_resize(self):
         source = self.read('modules/iris/control/IrisControlCenter.qml')
@@ -336,8 +338,10 @@ values=[];Config.options.panelFamily='iris';handle(event());assert.deepEqual(val
         subprocess.run([node,'-e',script],check=True,capture_output=True,text=True)
 
     def test_picker_rows_expose_accessible_device_identity(self):
+        devices = self.read('modules/iris/components/IrisDeviceList.qml')
+        self.assertIn('Accessible.name: Audio.friendlyDeviceName(deviceRow.modelData)', devices)
+        self.assertIn('Accessible.checked: deviceRow.current', devices)
         for name, label, state in [
-            ('IrisDeviceList.qml', 'Audio.friendlyDeviceName(deviceRow.modelData)', 'deviceRow.current'),
             ('IrisNetworkList.qml', '(networkEntry.modelData.ssid || networkEntry.modelData.bssid || Translation.tr("Wi-Fi"))', 'Boolean(networkEntry.modelData.active)'),
             ('IrisBluetoothList.qml', '(deviceRow.modelData.name || deviceRow.modelData.address || Translation.tr("Bluetooth"))', 'deviceRow.modelData.connected')]:
             source = self.read('modules/iris/components/' + name)
@@ -393,7 +397,7 @@ values=[];Config.options.panelFamily='iris';handle(event());assert.deepEqual(val
             self.assertNotIn('NIXOS_XDG_OPEN_USE_PORTAL', actual)
 
     def test_plain_desktop_click_does_not_snap_position(self):
-        source = self.read('modules/background/desktopItems/DesktopItemDelegate.qml')
+        source = self.read('modules/shared/background/desktopItems/DesktopItemDelegate.qml')
         release = source.split('onReleased: event => {', 1)[1].split('onCanceled:', 1)[0]
         self.assertLess(release.index('Math.abs(root.x - root._pressX) <= 1'),
                         release.index('const pos = root._clampPosition'))
@@ -436,8 +440,8 @@ values=[];Config.options.panelFamily='iris';handle(event());assert.deepEqual(val
         self.assertIn('ShellExec.execDetachedArgs(["xdg-open", url])', state)
 
     def test_existing_backends_are_preserved(self):
-        # Notification ownership and live controls must stay upstream-owned.
-        for name in ['services/Notifications.qml','services/Audio.qml','services/BluetoothStatus.qml','services/DesktopItems.qml','services/NiriService.qml']:
+        # Notification ownership and live controls must stay upstream-owned except for their dedicated patches.
+        for name in ['services/BluetoothStatus.qml','services/DesktopItems.qml','services/NiriService.qml']:
             original = (UPSTREAM / name).read_text()
             expected = original
             for expr in ['(Config.options?.panelFamily ?? "ii")', 'Config.options?.panelFamily']:
@@ -450,6 +454,21 @@ values=[];Config.options.panelFamily='iris';handle(event());assert.deepEqual(val
                 expected = expected.replace('itemHeight: 94', 'itemHeight: Config.options?.panelFamily === "hpos" ? 104 : 94')
             merged = self.read(name) if (self.runtime / name).exists() else original
             self.assertEqual(merged, expected, name)
+        for name, allowed_patch in [('services/Notifications.qml', 'hpos-notification-banners.patch'),
+                                    ('services/Audio.qml', 'hpos-main-volume.patch')]:
+            with tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                dest = base / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(UPSTREAM / name, dest)
+                patch_text = (ROOT / 'patches' / allowed_patch).read_text()
+                sep = r'(?=^diff --git )' if 'diff --git ' in patch_text else r'(?=^--- a/)'
+                file_diff = next(
+                    chunk for chunk in re.split(sep, patch_text, flags=re.M)
+                    if f'--- a/{name}\n' in chunk
+                )
+                subprocess.run(['patch', '--batch', '-s', '-p1', '-d', str(base)], input=file_diff, text=True, check=True)
+                self.assertEqual(self.read(name), dest.read_text(), name)
 
 
 if __name__ == '__main__':

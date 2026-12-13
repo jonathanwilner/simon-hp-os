@@ -29,6 +29,7 @@ const calls = [];
 const Config = {ready: false, options: {panelFamily: 'hpos'}};
 const root = {defaultWallpaperPath: '/bundled/qs-niri.jpg'};
 const Quickshell = {execDetached: args => calls.push(args), shellPath: x => x};
+const ShellExec = {inir: args => calls.push(['scripts/inir', ...args])};
 const Directories = {wallpaperSwitchScriptPath: '/switchwall.sh'};
 const checkFirstRunProc = {running: false};
 const listWallpapersProc = {running: false};

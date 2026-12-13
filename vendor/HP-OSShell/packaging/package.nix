@@ -1,7 +1,10 @@
-{ pkgs, inir, touchGestures ? true }:
+{ pkgs, inir, inir-hub, touchGestures ? true }:
 let
   lib = pkgs.lib;
-  upstream = pkgs.callPackage (inir + "/nix/package.nix") { inherit pkgs; };
+  inirDeps = import (inir + "/nix/deps.nix") { inherit pkgs; };
+  inirPrebuilt = import (inir + "/nix/prebuilt.nix") { inherit pkgs; withWebEngine = false; };
+  inirAccel = inirPrebuilt.inir-accel;
+  inirAccelBin = "${inirAccel}/accel/${inirAccel.version}/inir-accel";
   # Fetch the existing reference artwork from its public origins. Its original
   # terms remain applicable; these files are not redistributed in this Git tree.
   glow = pkgs.fetchurl {
@@ -13,10 +16,25 @@ let
     sha256 = "d28216bcdec5d13deaff5202df876f9d0080e77d9ada2bde6b3f4c68518968d2";
   };
   wallpaper = ./hpos-wallpaper.png;
-  shell = upstream.overrideAttrs (old: {
+  shell = pkgs.stdenvNoCC.mkDerivation {
     pname = "hp-os-runtime";
-    patches = (old.patches or []) ++ [ ../patches/inir-hpos.patch ../patches/hpos-style.patch ../patches/hpos-wallpaper-startup.patch ../patches/hpos-desktop-labels.patch ../patches/hpos-portable-icons.patch ../patches/hpos-notification-banners.patch ../patches/hpos-hide-bluebubbles-tray.patch ../patches/hpos-wallpaper-picker-and-thumbnails.patch ../patches/hpos-unified-search.patch ../patches/hpos-pulse-cpu.patch ../patches/hpos-media-key-osd.patch ../patches/hpos-centered-osd.patch ../patches/hpos-pam-service.patch ../patches/hpos-main-volume.patch ../patches/hpos-passkeys-bar.patch ];
-    postPatch = (old.postPatch or "") + ''
+    version = lib.removeSuffix "\n" (builtins.readFile (inir + "/VERSION"));
+    src = lib.cleanSourceWith {
+      src = inir;
+      filter = import (inir + "/nix/runtime-source-filter.nix") { inherit lib; root = inir; };
+    };
+    nativeBuildInputs = [ pkgs.rsync pkgs.jq ];
+    dontPatchShebangs = true;
+    prePatch = ''
+      chmod -R u+w modules
+      for fam in iris ii waffle nihil; do
+        mkdir -p "modules/$fam"
+        rsync -a --chmod=u+w "${inir-hub}/families/$fam/" "modules/$fam/"
+      done
+      printf 'ii\niris\nnihil\nwaffle\n' > plugins.list
+    '';
+    patches = [ ../patches/inir-hpos.patch ../patches/hpos-style.patch ../patches/hpos-wallpaper-startup.patch ../patches/hpos-desktop-labels.patch ../patches/hpos-portable-icons.patch ../patches/hpos-notification-banners.patch ../patches/hpos-hide-bluebubbles-tray.patch ../patches/hpos-wallpaper-picker-and-thumbnails.patch ../patches/hpos-unified-search.patch ../patches/hpos-pulse-cpu.patch ../patches/hpos-media-key-osd.patch ../patches/hpos-centered-osd.patch ../patches/hpos-pam-service.patch ../patches/hpos-main-volume.patch ../patches/hpos-passkeys-bar.patch ];
+    postPatch = ''
       cp -r ${../overlay}/. .
       chmod -R u+w assets
       mkdir -p assets/larp
@@ -27,20 +45,21 @@ let
       # Regression guard: keep BlueBubbles hidden across all HP-OS tray surfaces.
       grep -q "function isHiddenTrayItem" services/TrayService.qml
       for f in \
-        modules/barM3/BarContent.qml \
-        modules/barM3/SysTray.qml \
+        modules/ii/barM3/BarContent.qml \
+        modules/ii/barM3/SysTray.qml \
         modules/iris/bar/IrisBar.qml \
         modules/iris/bar/IrisIsland.qml \
         modules/iris/components/IrisBubbleFace.qml \
         modules/iris/components/IrisTrayStrip.qml \
         modules/iris/pieces/IrisPieces.qml \
+        modules/iris/preview/scenes/TrayScene.qml \
         modules/iris/stage/IrisCardContent.qml \
         modules/iris/stage/IrisStage.qml \
-        modules/pill/Tray.qml; do
+        modules/ii/pill/Tray.qml; do
         grep -q "TrayService\." "$f" || { echo "Missing TrayService filter in $f" >&2; exit 1; }
       done
       # Regression guard: keep wallpaper picker and symlink-safe thumbnails working in HP-OS.
-      grep -q '"hpos"' modules/settings/BackgroundConfig.qml
+      grep -q '"hpos"' modules/ii/settings/BackgroundConfig.qml
       grep -q 'irisWallpaperSelector' modules/iris/ShellIrisPanelsImpl.qml
       grep -q 'realpath -s' scripts/thumbnails/generate-thumbnails-magick.sh
       grep -q 'INIR_CACHE_DIR' scripts/thumbnails/generate-thumbnails-magick.sh
@@ -51,7 +70,24 @@ let
       grep -q '"passkeys"' modules/iris/bar/IrisIsland.qml
       grep -q 'PasskeysControl' modules/hpos/controlcenter/HposControlCenter.qml
     '';
-  });
+    installPhase = ''
+      runHook preInstall
+      payload="$out/share/quickshell/inir"
+      mkdir -p "$payload"
+      bash -c 'source sdata/lib/runtime-payload.sh && runtime_payload copy --root . --target "$1"' _ "$payload"
+      cp plugins.list "$payload/plugins.list"
+      chmod +x "$payload/setup" "$payload/scripts/inir"
+      find "$payload/scripts" -type f \( -name '*.sh' -o -name '*.fish' -o -name '*.py' -o -name 'accel-run' \) -exec chmod +x {} \;
+      find "$payload/modules" "$payload/services" "$payload/defaults" "$payload/scripts" \
+        -type f \( -name '*.qml' -o -name '*.js' -o -name '*.sh' -o -name '*.py' \) \
+        -exec sed -i '1!s#/usr/bin/##g' {} +
+      runHook postInstall
+    '';
+    passthru = {
+      inherit inirDeps inirAccel;
+      runtimeDependencies = inirDeps.packages;
+    };
+  };
   touchBackend = pkgs.callPackage ../touch/backend/default.nix { };
   searchOcr = pkgs.tesseract.override { enableLanguages = [ "eng" "chi_sim" ]; };
   touchPython = pkgs.python3.withPackages (ps: [ ps.evdev ps.pyudev ]);
@@ -59,7 +95,7 @@ let
     inherit touchBackend touchPython touchGestures niri;
     squeekboard = pkgs.callPackage ../touch/squeekboard.nix { };
   };
-  qmlDeps = [ pkgs.kdePackages.kirigami.unwrapped pkgs.kdePackages.syntax-highlighting pkgs.qt6.qt5compat pkgs.qt6.qtdeclarative pkgs.qt6.qtmultimedia pkgs.qt6.qtwayland ];
+  qmlDeps = inirDeps.qml;
   fontsConf = pkgs.makeFontsConf {
     fontDirectories = [ pkgs.inter pkgs.material-symbols pkgs.noto-fonts-cjk-sans pkgs.noto-fonts-color-emoji ];
     impureFontDirectories = [ "~/.local/share/fonts" "~/.fonts" "/run/current-system/sw/share/X11/fonts" "/usr/share/fonts" "~/.nix-profile/share/fonts" ];
@@ -157,6 +193,7 @@ in pkgs.stdenvNoCC.mkDerivation {
       --set HP_OS_LAUNCHER "$out/bin/hp-os" \
       --set HP_OS_TOUCH_PATCHED "${if touchGestures then "1" else "0"}" \
       --set FONTCONFIG_FILE "${fontsConf}" \
+      --set-default INIR_ACCEL "${inirAccelBin}" \
       --prefix XDG_DATA_DIRS : "$out/share/hp-os/packaging/files/data:$out/share/hp-os:$out/share:${pkgs.adwaita-icon-theme}/share:${pkgs.hicolor-icon-theme}/share:${lib.makeSearchPath "share" desktopApps}" \
       --prefix PATH : '${lib.makeBinPath runtimeDeps}' \
       --prefix QML2_IMPORT_PATH : '${lib.makeSearchPath "lib/qt-6/qml" qmlDeps}' \

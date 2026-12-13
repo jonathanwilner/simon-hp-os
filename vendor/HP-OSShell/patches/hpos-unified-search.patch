@@ -1,6 +1,8 @@
+diff --git a/modules/iris/dock/IrisDock.qml b/modules/iris/dock/IrisDock.qml
+index 7d23b0e..817720d 100644
 --- a/modules/iris/dock/IrisDock.qml
 +++ b/modules/iris/dock/IrisDock.qml
-@@ -532,10 +532,11 @@
+@@ -535,10 +535,11 @@ Item {
                  enabled: visible
                  x: 18 * root.d
                  y: window.height - window.dockHeight
@@ -14,7 +16,7 @@
                      width: 50 * root.d
                      height: width
                      source: Qt.resolvedUrl("../../../assets/larp/hmglow.png")
-@@ -543,7 +544,14 @@
+@@ -546,7 +547,14 @@ Item {
                      opacity: hposSearchHover.hovered ? 1 : 0.86
                  }
                  HoverHandler { id: hposSearchHover; cursorShape: Qt.PointingHandCursor }
@@ -30,8 +32,8 @@
                  Accessible.role: Accessible.Button
                  Accessible.name: Translation.tr("Start")
              }
-@@ -656,7 +664,10 @@
-                                     GlobalStates.irisEditTarget = "dock"
+@@ -709,7 +717,10 @@ Item {
+                                     IrisState.editTarget = "dock"
                                      return
                                  }
 -                                GlobalStates.searchOpen = !GlobalStates.searchOpen
@@ -41,19 +43,21 @@
 +                                } else GlobalStates.searchOpen = !GlobalStates.searchOpen
                              }
                              onContainsMouseChanged: nameLabel.present(containsMouse ? launcherSlot : null, Translation.tr("Applications"))
-                             Item {
+                             readonly property var skinData: ({ box: Qt.rect(launcherGlyph.x, launcherGlyph.y, launcherGlyph.width, launcherGlyph.height) })
+diff --git a/modules/iris/palette/IrisPalette.qml b/modules/iris/palette/IrisPalette.qml
+index 6fdf55e..74e9b7e 100644
 --- a/modules/iris/palette/IrisPalette.qml
 +++ b/modules/iris/palette/IrisPalette.qml
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,7 @@ import qs.modules.iris.style
  import qs.modules.iris.components
  import qs.modules.iris.dock
  import qs.modules.iris.pieces
 +import qs.modules.hpos.launcher
  import qs.modules.iris.settings
+ import qs.modules.iris.state
  
- // Spotlight lives in the chassis window of its output, so its body, its content and the Island it grows
-@@ -24,7 +25,7 @@
-     id: root
+@@ -27,7 +28,7 @@ Item {
+     readonly property string irisPlace: "spotlight"
  
      property var screen: null
 -    readonly property bool hposApplicationCenter: Config.options?.panelFamily === "hpos" && (Config.options?.hpos?.applicationCenter ?? true)
@@ -61,7 +65,7 @@
      readonly property bool here: !root.hposApplicationCenter && (root.screen?.name ?? "") === (GlobalStates.focusedScreen?.name ?? "")
      readonly property bool present: root.here && (GlobalStates.searchOpen || (content.item?.progress ?? 0) > 0)
      readonly property bool armed: root.here && GlobalStates.searchOpen && (content.item?.armed ?? false)
-@@ -81,8 +82,8 @@
+@@ -84,8 +85,8 @@ Item {
          const opens = hits.filter(hit => hit.entry.kind === "setting" || hit.entry.kind === "section").slice(0, 3)
          // Apps keep the lead, but three of them are enough to leave room for what the query also names.
          const allApps = root.launcherResults.filter(entry => entry?.type === Translation.tr("App"))
@@ -72,7 +76,7 @@
          // "code" names Visual Studio Code: an app keeps the lead when any of its words starts with what was typed.
          const typed = IrisSearch.tokens(root.settled).join(" ")
          const appLeads = apps.length > 0 && typed.length > 0
-@@ -91,10 +92,24 @@
+@@ -94,10 +95,24 @@ Item {
          if (best && best.score >= 0.9 && !appLeads) {
              const others = acts.concat(opens).filter(hit => hit !== best)
              return [root.rowOf(best.entry)].concat(apps, others.filter(hit => acts.includes(hit)).map(hit => root.rowOf(hit.entry)),
@@ -80,9 +84,8 @@
 +                others.filter(hit => opens.includes(hit)).map(hit => root.rowOf(hit.entry)), root.fileResults, allApps.slice(apps.length), rest)
          }
 -        return apps.concat(acts.map(hit => root.rowOf(hit.entry)), opens.map(hit => root.rowOf(hit.entry)), allApps.slice(apps.length), rest)
--    }
 +        return apps.concat(root.fileResults, acts.map(hit => root.rowOf(hit.entry)), opens.map(hit => root.rowOf(hit.entry)), allApps.slice(apps.length), rest)
-+    }
+     }
 +    readonly property var fileResults: Config.options?.panelFamily === "hpos" && root.plainQuery
 +        ? HposFileSearch.results.slice(0, 2).map(file => ({name: file.name, comment: file.path,
 +            type: Translation.tr("File"), verb: Translation.tr("Open"), iconName: "description",
@@ -100,7 +103,7 @@
      // "/" is a list to browse and scrolls; a plain query stays a short answer.
      readonly property var searchResults: root.actionMode ? root.actionResults.slice(0, 120)
          : root.blendedResults.slice(0, root.resultLimit + (root.clipboardMode ? root.clipboardExtra : 0))
-@@ -1013,7 +1028,7 @@
+@@ -1157,7 +1172,7 @@ Item {
                                                      }
                                                      IrisText {
                                                          Layout.fillWidth: true
@@ -108,4 +111,4 @@
 +                                                        visible: (result.topHit || root.actionMode || result.modelData?.showDetail || Boolean(result.modelData?.fuzzy)) && text.length > 0
                                                          text: result.mathHit ? root.settled
                                                              : result.modelData?.comment || result.modelData?.genericName || result.modelData?.type || ""
-                                                         color: IrisStyle.subtext
+                                                         color: result.selected ? IrisStyle.rowSelectionDetail : IrisStyle.subtext

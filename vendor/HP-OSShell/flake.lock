@@ -3,17 +3,34 @@
     "inir": {
       "flake": false,
       "locked": {
-        "lastModified": 1791487322,
-        "narHash": "sha256-+0rQz1y6wAIv1T4xAG3udY6bZSpTZ2nhdS9nzTCijkw=",
+        "lastModified": 1797160712,
+        "narHash": "sha256-1sHjY6NlnMzUVaIoQEj/ICQ0K2M4ZncYhguNqzI2InI=",
         "owner": "snowarch",
         "repo": "iNiR",
-        "rev": "48cdcecb0f6089cfbb7019054602eab28e154b3b",
+        "rev": "54e9b20dadeed232a8d83465373887153efe8e82",
         "type": "github"
       },
       "original": {
         "owner": "snowarch",
         "repo": "iNiR",
-        "rev": "48cdcecb0f6089cfbb7019054602eab28e154b3b",
+        "rev": "54e9b20dadeed232a8d83465373887153efe8e82",
+        "type": "github"
+      }
+    },
+    "inir-hub": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797182105,
+        "narHash": "sha256-aOnBDxtErAUeSvgHqJ0SLXtxFsPUuzSMtct12/Ltytw=",
+        "owner": "snowarch",
+        "repo": "inir-hub",
+        "rev": "c962ec61d2e4694557f2df6a77409c14563399ea",
+        "type": "github"
+      },
+      "original": {
+        "owner": "snowarch",
+        "repo": "inir-hub",
+        "rev": "c962ec61d2e4694557f2df6a77409c14563399ea",
         "type": "github"
       }
     },
@@ -36,6 +53,7 @@
     "root": {
       "inputs": {
         "inir": "inir",
+        "inir-hub": "inir-hub",
         "nixpkgs": "nixpkgs"
       }
     }

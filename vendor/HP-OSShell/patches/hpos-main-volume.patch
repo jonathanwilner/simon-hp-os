@@ -1,6 +1,58 @@
+diff --git a/modules/iris/bar/IrisIsland.qml b/modules/iris/bar/IrisIsland.qml
+index 5f7ed34..2364275 100644
+--- a/modules/iris/bar/IrisIsland.qml
++++ b/modules/iris/bar/IrisIsland.qml
+@@ -475,9 +475,9 @@ Item {
+     readonly property var brightnessMonitor: Brightness.getMonitorForScreen(root.targetScreen)
+     readonly property real feedbackValue: root.feedbackKind === "brightness"
+         ? (GlobalStates.externalBrightnessPercent >= 0 ? GlobalStates.externalBrightnessPercent / 100 : (root.brightnessMonitor?.brightness ?? 0))
+-        : root.feedbackKind === "mic" ? (Audio.micVolume ?? 0) : (Audio.value ?? 0)
++        : root.feedbackKind === "mic" ? (Audio.micVolume ?? 0) : Audio.mainVolume
+     readonly property bool feedbackMuted: root.feedbackKind === "mic" ? Audio.micMuted
+-        : root.feedbackKind === "volume" ? (Audio.sink?.audio?.muted ?? false) : false
++        : root.feedbackKind === "volume" ? Audio.mainVolumeMuted : false
+     readonly property string feedbackIcon: root.feedbackKind === "brightness" ? "light_mode"
+         : root.feedbackKind === "mic" ? (Audio.micMuted ? "mic_off" : "mic")
+         : root.feedbackMuted ? "volume_off"
+@@ -1163,7 +1163,7 @@ Item {
+         } else if (level === "mic") {
+             Audio.setSourceVolume(Math.max(0, Math.min(1, (Audio.micVolume ?? 0) + steps * 0.05)))
+         } else {
+-            Audio.setSinkVolume(Math.max(0, Math.min(Math.max(1, Audio.ceiling), (Audio.value ?? 0) + steps * 0.05)))
++            Audio.setMainVolume(Audio.mainVolume + steps * 0.05)
+         }
+     }
+     function applyWheel(event): void {
+diff --git a/modules/iris/onScreenDisplay/IrisOSD.qml b/modules/iris/onScreenDisplay/IrisOSD.qml
+index 55fbc27..f3bc9de 100644
+--- a/modules/iris/onScreenDisplay/IrisOSD.qml
++++ b/modules/iris/onScreenDisplay/IrisOSD.qml
+@@ -93,9 +93,9 @@ Scope {
+         ? (GlobalStates.externalBrightnessPercent >= 0 ? GlobalStates.externalBrightnessPercent / 100 : (root.brightnessMonitor?.brightness ?? 0))
+         : root.kind === "mic"
+             ? Math.max(0, Math.min(1, Audio.micVolume ?? 0))
+-            : Math.max(0, Math.min(1, Audio.value ?? 0))
++            : Math.max(0, Math.min(1, Audio.mainVolume))
+     readonly property bool muted: root.kind === "mic" ? Audio.micMuted
+-        : root.kind === "volume" ? (Audio.sink?.audio?.muted ?? false) : false
++        : root.kind === "volume" ? Audio.mainVolumeMuted : false
+     readonly property string icon: root.kind === "brightness" ? "light_mode"
+         : root.kind === "mic" ? (Audio.micMuted ? "mic_off" : "mic")
+         : root.muted ? "volume_off"
+@@ -151,7 +151,7 @@ Scope {
+         function onBrightnessChanged(): void { root.showLevel("brightness") }
+     }
+     Connections {
+-        target: Audio.sink?.audio ?? null
++        target: Audio.mainVolumeSink?.audio ?? null
+         function onVolumeChanged(): void { root.showLevel("volume") }
+         function onMutedChanged(): void { root.showLevel("volume") }
+     }
+diff --git a/services/Audio.qml b/services/Audio.qml
+index 53f9039..d1c37d9 100644
 --- a/services/Audio.qml
 +++ b/services/Audio.qml
-@@ -112,6 +112,94 @@
+@@ -112,6 +112,94 @@ Singleton {
      readonly property list<var> outputDevices: root.devices(true)
      readonly property list<var> inputDevices: root.devices(false)
  
@@ -95,7 +147,7 @@
      // Signals
      signal sinkProtectionTriggered(string reason);
      property real lastUserChange: 0
-@@ -211,7 +299,10 @@
+@@ -211,7 +299,10 @@ Singleton {
              if (wpctlSetSinkVolume.running || !root._sinkVolumePending)
                  return
              root._sinkVolumePending = false
@@ -107,17 +159,17 @@
              wpctlSetSinkVolume.running = true
          }
      }
-@@ -298,7 +389,8 @@
-         }
+@@ -299,7 +390,8 @@ Singleton {
  
          root._rampTarget = clamped;
--        root._rampTimer.restart();
+         // Start, never restart: a slider dragged faster than 16 ms per event kept pushing the first step back.
+-        if (!root._rampTimer.running) root._rampTimer.start();
 +        if (!root._rampTimer.running)
 +            root._rampTimer.start();
      }
  
-     // Ramp helper (prevents "Illegal increment" when user clicks far away on slider)
-@@ -378,7 +470,7 @@
+     // Ramp helper (keeps the guard from rejecting a jump when user clicks far away on slider)
+@@ -381,7 +473,7 @@ Singleton {
  
      // Internals
      PwObjectTracker {
@@ -126,68 +178,24 @@
              .concat(root.outputAppNodes ?? [])
              .concat(root.inputAppNodes ?? [])
              .filter(node => node)
-@@ -489,15 +581,15 @@
-         target: "audio"
+@@ -588,17 +680,17 @@ Singleton {
  
+         /// Increase volume
          function volumeUp(): void {
 -            root.incrementVolume();
 +            root.setMainVolume(root.mainVolume + 0.02);
          }
  
+         /// Decrease volume
          function volumeDown(): void {
 -            root.decrementVolume();
 +            root.setMainVolume(root.mainVolume - 0.02);
          }
  
+         /// Toggle speaker mute
          function mute(): void {
 -            root.toggleMute();
 +            root.toggleMainVolumeMute();
          }
  
-         function playEvent(event: string): void {
---- a/modules/iris/onScreenDisplay/IrisOSD.qml
-+++ b/modules/iris/onScreenDisplay/IrisOSD.qml
-@@ -93,9 +93,9 @@
-         ? (GlobalStates.externalBrightnessPercent >= 0 ? GlobalStates.externalBrightnessPercent / 100 : (root.brightnessMonitor?.brightness ?? 0))
-         : root.kind === "mic"
-             ? Math.max(0, Math.min(1, Audio.micVolume ?? 0))
--            : Math.max(0, Math.min(1, Audio.value ?? 0))
-+            : Math.max(0, Math.min(1, Audio.mainVolume))
-     readonly property bool muted: root.kind === "mic" ? Audio.micMuted
--        : root.kind === "volume" ? (Audio.sink?.audio?.muted ?? false) : false
-+        : root.kind === "volume" ? Audio.mainVolumeMuted : false
-     readonly property string icon: root.kind === "brightness" ? "light_mode"
-         : root.kind === "mic" ? (Audio.micMuted ? "mic_off" : "mic")
-         : root.muted ? "volume_off"
-@@ -151,7 +151,7 @@
-         function onBrightnessChanged(): void { root.showLevel("brightness") }
-     }
-     Connections {
--        target: Audio.sink?.audio ?? null
-+        target: Audio.mainVolumeSink?.audio ?? null
-         function onVolumeChanged(): void { root.showLevel("volume") }
-         function onMutedChanged(): void { root.showLevel("volume") }
-     }
---- a/modules/iris/bar/IrisIsland.qml
-+++ b/modules/iris/bar/IrisIsland.qml
-@@ -338,9 +338,9 @@
-     readonly property var brightnessMonitor: Brightness.getMonitorForScreen(root.targetScreen)
-     readonly property real feedbackValue: root.feedbackKind === "brightness"
-         ? (GlobalStates.externalBrightnessPercent >= 0 ? GlobalStates.externalBrightnessPercent / 100 : (root.brightnessMonitor?.brightness ?? 0))
--        : root.feedbackKind === "mic" ? (Audio.micVolume ?? 0) : (Audio.value ?? 0)
-+        : root.feedbackKind === "mic" ? (Audio.micVolume ?? 0) : Audio.mainVolume
-     readonly property bool feedbackMuted: root.feedbackKind === "mic" ? Audio.micMuted
--        : root.feedbackKind === "volume" ? (Audio.sink?.audio?.muted ?? false) : false
-+        : root.feedbackKind === "volume" ? Audio.mainVolumeMuted : false
-     readonly property string feedbackIcon: root.feedbackKind === "brightness" ? "light_mode"
-         : root.feedbackKind === "mic" ? (Audio.micMuted ? "mic_off" : "mic")
-         : root.feedbackMuted ? "volume_off"
-@@ -830,7 +830,7 @@
-         } else if (level === "mic") {
-             Audio.setSourceVolume(Math.max(0, Math.min(1, (Audio.micVolume ?? 0) + steps * 0.05)))
-         } else {
--            Audio.setSinkVolume(Math.max(0, Math.min(Math.max(1, Audio.ceiling), (Audio.value ?? 0) + steps * 0.05)))
-+            Audio.setMainVolume(Audio.mainVolume + steps * 0.05)
-         }
-     }
-     function applyWheel(event): void {
+         /// Play a shell event sound (e.g. `notification`, `batteryLow`, `boot`, `open`) from the sound pack in use,

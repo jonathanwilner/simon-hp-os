@@ -1,7 +1,9 @@
---- a/modules/bar/SysTray.qml
-+++ b/modules/bar/SysTray.qml
-@@ -47,7 +47,13 @@
-     property bool smartTray: Config.options.bar.tray.filterPassive
+diff --git a/modules/ii/bar/SysTray.qml b/modules/ii/bar/SysTray.qml
+index cf5f150..62f2341 100644
+--- a/modules/ii/bar/SysTray.qml
++++ b/modules/ii/bar/SysTray.qml
+@@ -47,8 +47,14 @@ Item {
+     property bool smartTray: Config.options.material.bar.tray.filterPassive
      
      // Filter out invalid items (null or missing id)
 +    function isHiddenTrayItem(item) {
@@ -16,20 +18,174 @@
      }
      
      property list<var> itemsInUserList: SystemTray.items.values.filter(i => {
-@@ -219,7 +225,7 @@
+diff --git a/modules/ii/barM3/BarContent.qml b/modules/ii/barM3/BarContent.qml
+index fcbc507..761a7e7 100644
+--- a/modules/ii/barM3/BarContent.qml
++++ b/modules/ii/barM3/BarContent.qml
+@@ -83,7 +83,7 @@ Item {
+         ? root.minimumCenter
+         : Math.round(Math.max(root.minimumCenter, Math.min(root.preferredCenter, root.maximumCenter)))
  
-         // Separator between tray and next widget
-         Rectangle {
--            visible: root.showSeparator && SystemTray.items.values.length > 0
-+            visible: root.showSeparator && (root.pinnedItems.length + root.unpinnedItems.length) > 0
-             Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
-             implicitWidth: root.vertical ? 12 : 1
-             implicitHeight: root.vertical ? 1 : 12
---- a/services/TrayService.qml
-+++ b/services/TrayService.qml
-@@ -169,7 +169,13 @@
+-    readonly property bool trayHasItems: SystemTray.items.values.length > 0
++    readonly property bool trayHasItems: (TrayService.pinnedItems.length + TrayService.unpinnedItems.length) > 0
+     readonly property bool spectrumOutputEnabled:
+         (Config.options?.material?.bar?.visualizer?.multiMonitorMode ?? "primary") === "all"
+         || Quickshell.screens.length <= 1
+diff --git a/modules/ii/barM3/SysTray.qml b/modules/ii/barM3/SysTray.qml
+index 8bea6ff..792fd14 100644
+--- a/modules/ii/barM3/SysTray.qml
++++ b/modules/ii/barM3/SysTray.qml
+@@ -20,7 +20,7 @@ Item {
+     readonly property bool isOnLeft: Config.options.material.bar.m3.layouts.leftLayout.includes("sysTray")
+     readonly property bool isMaterial: Config.options.material.bar.m3.cornerStyle === 3
+ 
+-    visible: SystemTray.items.values.length > 0
++    visible: (TrayService.pinnedItems.length + TrayService.unpinnedItems.length) > 0
+     implicitWidth: vertical ? Appearance.sizes.verticalBarWidth : (isMaterial ? pill.implicitWidth - 4 : gridLayout.implicitWidth)
+     implicitHeight: vertical ? gridLayout.implicitHeight + 6 : Appearance.sizes.barHeight
+ 
+diff --git a/modules/ii/pill/Tray.qml b/modules/ii/pill/Tray.qml
+index ab1183d..b19c5fe 100644
+--- a/modules/ii/pill/Tray.qml
++++ b/modules/ii/pill/Tray.qml
+@@ -5,6 +5,7 @@ import QtQuick.Layouts
+ import Quickshell.Services.SystemTray
+ import qs.modules.common
+ import qs.modules.common.pill
++import qs.services
+ 
+ /**
+  * System tray. Draws StatusNotifier items as warm-tinted icons. Left-click
+@@ -21,7 +22,8 @@ Item {
+     property real s: 1
+     property var barWindow
+ 
+-    visible: SystemTray.items.values.length > 0
++    readonly property var visibleItems: SystemTray.items.values.filter(item => TrayService.isValidItem(item))
++    visible: visibleItems.length > 0
+     implicitWidth: visible ? row.implicitWidth : 0
+     implicitHeight: 30 * tray.s
+ 
+@@ -44,7 +46,7 @@ Item {
+         spacing: 2 * tray.s
+ 
+         Repeater {
+-            model: SystemTray.items
++            model: tray.visibleItems
+ 
+             delegate: Item {
+                 id: slot
+diff --git a/modules/iris/bar/IrisBar.qml b/modules/iris/bar/IrisBar.qml
+index c539248..09f22e3 100644
+--- a/modules/iris/bar/IrisBar.qml
++++ b/modules/iris/bar/IrisBar.qml
+@@ -821,7 +821,7 @@ Scope {
+                 preset: IrisStyle.presetName,
+                 bubbleCard: IrisState.bubbleCard?.kind ?? "",
+                 utility: Config.options?.iris?.bar?.auxiliary ?? "tray",
+-                trayItems: SystemTray.items.values.length,
++                trayItems: SystemTray.items.values.filter(item => TrayService.isValidItem(item)).length,
+                 dockShown: IrisState.dockShown,
+                 controlCenter: GlobalStates.controlPanelOpen,
+                 spotlight: GlobalStates.searchOpen,
+diff --git a/modules/iris/bar/IrisIsland.qml b/modules/iris/bar/IrisIsland.qml
+index 1cd5ea3..80f5f57 100644
+--- a/modules/iris/bar/IrisIsland.qml
++++ b/modules/iris/bar/IrisIsland.qml
+@@ -992,7 +992,7 @@ Item {
+         && !root.floatingSlots.includes("right") && !(IrisStyle.cluster && root.floatsAlone(root.trailingKind))
+         && (IrisStyle.cluster ? root.trailingKind !== "none" : root.secondary.length > 0)
+ 
+-    readonly property var trayItems: SystemTray.items.values.filter(item => item && item.id
++    readonly property var trayItems: SystemTray.items.values.filter(item => TrayService.isValidItem(item)
+         && (!(Config.options?.iris?.tray?.hidePassive ?? false) || item.status !== Status.Passive))
+     readonly property string auxiliary: String(IrisStyle.structuralValue("bar.auxiliary", "tray"))
+     readonly property int auxiliarySlot: (IrisStyle.cluster ? root.trailingKind !== "none" && !root.floatsAlone(root.trailingKind) : root.secondary.length > 0)
+diff --git a/modules/iris/components/IrisBubbleFace.qml b/modules/iris/components/IrisBubbleFace.qml
+index eb05c68..86b90c7 100644
+--- a/modules/iris/components/IrisBubbleFace.qml
++++ b/modules/iris/components/IrisBubbleFace.qml
+@@ -92,7 +92,7 @@ Item {
+     readonly property string timerGlyph: root.timerKind === "pomodoro" && TimerService.pomodoroBreak ? "coffee"
+         : root.timerKind === "stopwatch" ? "timer" : "hourglass_top"
+ 
+-    readonly property var trayItems: SystemTray.items.values.filter(item => item && item.id
++    readonly property var trayItems: SystemTray.items.values.filter(item => TrayService.isValidItem(item)
+         && (!(Config.options?.iris?.tray?.hidePassive ?? false) || item.status !== Status.Passive))
+     property int trayCount: root.trayItems.length
+     readonly property bool trayShowsApps: String(Config.options?.iris?.tray?.face ?? "apps") === "apps"
+diff --git a/modules/iris/components/IrisTrayStrip.qml b/modules/iris/components/IrisTrayStrip.qml
+index 250c505..4c4fe56 100644
+--- a/modules/iris/components/IrisTrayStrip.qml
++++ b/modules/iris/components/IrisTrayStrip.qml
+@@ -17,7 +17,7 @@ Grid {
+     property string menuToward: "down"
+     property bool draggable: false
+     property real screenOffsetY: 0
+-    readonly property var items: SystemTray.items.values.filter(item => item && item.id
++    readonly property var items: SystemTray.items.values.filter(item => TrayService.isValidItem(item)
+         && (!(Config.options?.iris?.tray?.hidePassive ?? false) || item.status !== Status.Passive))
+     signal cellHover(bool on)
+     signal menuShown(bool on)
+diff --git a/modules/iris/pieces/IrisPieces.qml b/modules/iris/pieces/IrisPieces.qml
+index 19c99c8..6c5b6f9 100644
+--- a/modules/iris/pieces/IrisPieces.qml
++++ b/modules/iris/pieces/IrisPieces.qml
+@@ -217,7 +217,7 @@ QtObject {
+         try { root.listening = JSON.parse(root.listeningStore.text() || "{}") } catch (e) { root.listening = ({}) }
      }
  
+-    readonly property int trayCount: SystemTray.items.values.filter(item => item && item.id).length
++    readonly property int trayCount: SystemTray.items.values.filter(item => TrayService.isValidItem(item)).length
+     function available(id: string): bool {
+         if (id === "media" || id === "visualizer") return root.hasPlayer
+         if (id === "tray") return root.trayCount > 0
+diff --git a/modules/iris/preview/scenes/TrayScene.qml b/modules/iris/preview/scenes/TrayScene.qml
+index 8eb06db..4abb54d 100644
+--- a/modules/iris/preview/scenes/TrayScene.qml
++++ b/modules/iris/preview/scenes/TrayScene.qml
+@@ -14,7 +14,7 @@ PreviewScene {
+     readonly property int columns: Math.max(2, Math.min(6, Number(trayRoot.opt("iris.tray.columns", 4))))
+     readonly property bool labels: trayRoot.opt("iris.tray.labels", true)
+     readonly property bool hidePassive: trayRoot.opt("iris.tray.hidePassive", false)
+-    readonly property var items: (SystemTray.items.values ?? []).filter(item => !trayRoot.hidePassive || item.status !== Status.Passive)
++    readonly property var items: (SystemTray.items.values ?? []).filter(item => TrayService.isValidItem(item) && (!trayRoot.hidePassive || item.status !== Status.Passive))
+     readonly property real naturalWidth: trayPlate.width + Math.round(80 * trayRoot.d)
+     readonly property real naturalHeight: trayPlate.height + Math.round(80 * trayRoot.d)
+     Plate {
+diff --git a/modules/iris/stage/IrisCardContent.qml b/modules/iris/stage/IrisCardContent.qml
+index a049114..ea4a4d9 100644
+--- a/modules/iris/stage/IrisCardContent.qml
++++ b/modules/iris/stage/IrisCardContent.qml
+@@ -350,7 +350,7 @@ Item {
+         id: trayCard
+         ColumnLayout {
+             id: tray
+-            readonly property var items: SystemTray.items.values.filter(item => item && item.id
++            readonly property var items: SystemTray.items.values.filter(item => TrayService.isValidItem(item)
+                 && (!(Config.options?.iris?.tray?.hidePassive ?? false) || item.status !== Status.Passive))
+             spacing: 12 * root.d
+             CardHeader {
+diff --git a/modules/iris/stage/IrisStage.qml b/modules/iris/stage/IrisStage.qml
+index a736447..9235101 100644
+--- a/modules/iris/stage/IrisStage.qml
++++ b/modules/iris/stage/IrisStage.qml
+@@ -53,7 +53,7 @@ Item {
+     function isExtra(slot: string): bool { return slot.startsWith("extra-") }
+     function isApp(slot: string): bool { return IrisPieces.isApp(slot) }
+     readonly property bool trayAppsFace: String(Config.options?.iris?.tray?.face ?? "apps") === "apps"
+-    readonly property var trayApps: !root.trayAppsFace ? [] : SystemTray.items.values.filter(item => item && item.id
++    readonly property var trayApps: !root.trayAppsFace ? [] : SystemTray.items.values.filter(item => TrayService.isValidItem(item)
+         && (!(Config.options?.iris?.tray?.hidePassive ?? false) || item.status !== Status.Passive))
+     readonly property var trayAppSlots: root.trayApps.map((item, index) => "trayApp:" + index)
+     function isTrayApp(slot: string): bool { return slot.startsWith("trayApp:") }
+diff --git a/services/TrayService.qml b/services/TrayService.qml
+index a7a9595..d0fb997 100644
+--- a/services/TrayService.qml
++++ b/services/TrayService.qml
+@@ -168,8 +168,14 @@ Singleton {
+     }
+     
      // Filter out invalid items (null or missing id)
 +    function isHiddenTrayItem(item) {
 +        if (!item) return true;
@@ -43,131 +199,3 @@
      }
      
      property var _pinnedItems: Config.options?.tray?.pinnedItems ?? []
---- a/modules/barM3/BarContent.qml
-+++ b/modules/barM3/BarContent.qml
-@@ -56,7 +56,7 @@
-         ? root.preferredCenterX
-         : Math.max(root.minimumCenterX, Math.min(root.preferredCenterX, root.maximumCenterX))
- 
--    readonly property bool trayHasItems: SystemTray.items.values.length > 0
-+    readonly property bool trayHasItems: (TrayService.pinnedItems.length + TrayService.unpinnedItems.length) > 0
-     readonly property bool spectrumOutputEnabled:
-         (Config.options?.bar?.visualizer?.multiMonitorMode ?? "primary") === "all"
-         || Quickshell.screens.length <= 1
---- a/modules/barM3/SysTray.qml
-+++ b/modules/barM3/SysTray.qml
-@@ -19,7 +19,7 @@
-     readonly property bool isOnLeft: Config.options.bar.m3.layouts.leftLayout.includes("sysTray")
-     readonly property bool isMaterial: Config.options.bar.m3.cornerStyle === 3
- 
--    visible: SystemTray.items.values.length > 0
-+    visible: (TrayService.pinnedItems.length + TrayService.unpinnedItems.length) > 0
-     implicitWidth: vertical ? Appearance.sizes.verticalBarWidth : (isMaterial ? pill.implicitWidth - 4 : gridLayout.implicitWidth)
-     implicitHeight: vertical ? gridLayout.implicitHeight + 6 : Appearance.sizes.barHeight
- 
---- a/modules/iris/bar/IrisBar.qml
-+++ b/modules/iris/bar/IrisBar.qml
-@@ -594,7 +594,7 @@
-                 preset: IrisStyle.presetName,
-                 bubbleCard: GlobalStates.irisBubbleCard?.kind ?? "",
-                 utility: Config.options?.iris?.bar?.auxiliary ?? "tray",
--                trayItems: SystemTray.items.values.length,
-+                trayItems: SystemTray.items.values.filter(item => TrayService.isValidItem(item)).length,
-                 dockShown: GlobalStates.irisDockShown,
-                 controlCenter: GlobalStates.controlPanelOpen,
-                 spotlight: GlobalStates.searchOpen,
---- a/modules/iris/bar/IrisIsland.qml
-+++ b/modules/iris/bar/IrisIsland.qml
-@@ -603,7 +603,7 @@
-         && !root.floatingSlots.includes("right") && !(IrisStyle.cluster && root.floatsAlone(root.trailingKind))
-         && (IrisStyle.cluster ? root.trailingKind !== "none" : root.secondary.length > 0)
- 
--    readonly property var trayItems: SystemTray.items.values.filter(item => item && item.id
-+    readonly property var trayItems: SystemTray.items.values.filter(item => TrayService.isValidItem(item)
-         && (!(Config.options?.iris?.tray?.hidePassive ?? false) || item.status !== Status.Passive))
-     readonly property string auxiliary: String(IrisStyle.structuralValue("bar.auxiliary", "tray"))
-     readonly property int auxiliarySlot: (IrisStyle.cluster ? root.trailingKind !== "none" && !root.floatsAlone(root.trailingKind) : root.secondary.length > 0)
---- a/modules/iris/components/IrisBubbleFace.qml
-+++ b/modules/iris/components/IrisBubbleFace.qml
-@@ -70,7 +70,7 @@
-             : 0
-         : root.timerKind === "stopwatch" ? "timer" : "hourglass_top"
- 
--    readonly property var trayItems: SystemTray.items.values.filter(item => item && item.id
-+    readonly property var trayItems: SystemTray.items.values.filter(item => TrayService.isValidItem(item)
-         && (!(Config.options?.iris?.tray?.hidePassive ?? false) || item.status !== Status.Passive))
-     property int trayCount: root.trayItems.length
- 
---- a/modules/iris/components/IrisTrayStrip.qml
-+++ b/modules/iris/components/IrisTrayStrip.qml
-@@ -16,7 +16,7 @@
-     property string menuToward: "down"
-     property bool draggable: false
-     property real screenOffsetY: 0
--    readonly property var items: SystemTray.items.values.filter(item => item && item.id
-+    readonly property var items: SystemTray.items.values.filter(item => TrayService.isValidItem(item)
-         && (!(Config.options?.iris?.tray?.hidePassive ?? false) || item.status !== Status.Passive))
-     signal cellHover(bool on)
- 
---- a/modules/iris/pieces/IrisPieces.qml
-+++ b/modules/iris/pieces/IrisPieces.qml
-@@ -193,7 +193,7 @@
-         try { root.listening = JSON.parse(root.listeningStore.text() || "{}") } catch (e) { root.listening = ({}) }
-     }
- 
--    readonly property int trayCount: SystemTray.items.values.filter(item => item && item.id).length
-+    readonly property int trayCount: SystemTray.items.values.filter(item => TrayService.isValidItem(item)).length
-     function available(id: string): bool {
-         if (id === "media" || id === "visualizer") return root.hasPlayer
-         if (id === "tray") return root.trayCount > 0
---- a/modules/iris/stage/IrisCardContent.qml
-+++ b/modules/iris/stage/IrisCardContent.qml
-@@ -311,7 +311,7 @@
-         id: trayCard
-         ColumnLayout {
-             id: tray
--            readonly property var items: SystemTray.items.values.filter(item => item && item.id
-+            readonly property var items: SystemTray.items.values.filter(item => TrayService.isValidItem(item)
-                 && (!(Config.options?.iris?.tray?.hidePassive ?? false) || item.status !== Status.Passive))
-             spacing: 12 * root.d
-             CardHeader {
---- a/modules/iris/stage/IrisStage.qml
-+++ b/modules/iris/stage/IrisStage.qml
-@@ -33,7 +33,7 @@
-     function isSystem(slot: string): bool { return IrisPieces.isSystem(slot) }
-     function isApp(slot: string): bool { return IrisPieces.isApp(slot) }
-     readonly property bool trayAppsFace: String(Config.options?.iris?.tray?.face ?? "apps") === "apps"
--    readonly property var trayApps: !root.trayAppsFace ? [] : SystemTray.items.values.filter(item => item && item.id
-+    readonly property var trayApps: !root.trayAppsFace ? [] : SystemTray.items.values.filter(item => TrayService.isValidItem(item)
-         && (!(Config.options?.iris?.tray?.hidePassive ?? false) || item.status !== Status.Passive))
-     readonly property var trayAppSlots: root.trayApps.map((item, index) => "trayApp:" + index)
-     function isTrayApp(slot: string): bool { return slot.startsWith("trayApp:") }
---- a/modules/pill/Tray.qml
-+++ b/modules/pill/Tray.qml
-@@ -4,6 +4,7 @@
- import QtQuick.Layouts
- import Quickshell.Services.SystemTray
- import qs.modules.common
-+import qs.services
- 
- /**
-  * System tray. Draws StatusNotifier items as warm-tinted icons. Left-click
-@@ -20,7 +21,8 @@
-     property real s: 1
-     property var barWindow
- 
--    visible: SystemTray.items.values.length > 0
-+    readonly property var visibleItems: SystemTray.items.values.filter(item => TrayService.isValidItem(item))
-+    visible: visibleItems.length > 0
-     implicitWidth: visible ? row.implicitWidth : 0
-     implicitHeight: 30 * tray.s
- 
-@@ -43,7 +45,7 @@
-         spacing: 2 * tray.s
- 
-         Repeater {
--            model: SystemTray.items
-+            model: tray.visibleItems
- 
-             delegate: Item {
-                 id: slot

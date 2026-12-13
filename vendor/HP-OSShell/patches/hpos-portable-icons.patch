@@ -1,21 +1,54 @@
+diff --git a/modules/shared/background/Background.qml b/modules/shared/background/Background.qml
+index dbed1bf..73d3cac 100644
+--- a/modules/shared/background/Background.qml
++++ b/modules/shared/background/Background.qml
+@@ -2419,7 +2419,8 @@ Scope {
+ 
+                 Repeater {
+                     id: desktopItemsRepeater
+-                    model: widgetCanvas._desktopItemsForOutput(bgRoot.screen?.name ?? "")
++                    model: bgRoot.screen?.name && widgetCanvas.width > 0 && widgetCanvas.height > 0
++                        ? widgetCanvas._desktopItemsForOutput(bgRoot.screen.name) : []
+                     delegate: DesktopItemDelegate {
+                         id: desktopItemDelegate
+                         required property var modelData
+diff --git a/modules/shared/background/desktopItems/DesktopItemDelegate.qml b/modules/shared/background/desktopItems/DesktopItemDelegate.qml
+index 2b8f46a..d49561a 100644
+--- a/modules/shared/background/desktopItems/DesktopItemDelegate.qml
++++ b/modules/shared/background/desktopItems/DesktopItemDelegate.qml
+@@ -142,6 +142,9 @@ Item {
+ 
+     function _reconcilePersistedPosition(): void {
+         if (!root._componentReady || root._positionOverride
++                || !root.outputName || root.canvasWidth <= 0 || root.canvasHeight <= 0
++                || Number(root.workArea.width ?? 0) < root.width
++                || Number(root.workArea.height ?? 0) < root.height
+                 || String(root.itemData?.output ?? "") !== root.outputName)
+             return
+         const arranged = DesktopItems.arrangePosition(root.outputName,
+diff --git a/services/AppSearch.qml b/services/AppSearch.qml
+index 436eca6..05f8472 100644
 --- a/services/AppSearch.qml
 +++ b/services/AppSearch.qml
-@@ -697,7 +697,9 @@
-     // Now handles broken absolute paths from Electron apps
+@@ -732,8 +732,10 @@ Singleton {
+     // A name the theme lacks goes the way of iconSource (the fallback, then the generic app icon, else ""): handed to
+     // Quickshell as name?fallback it logged "Could not load icon" on every draw (Unity Hub's editor entry, 11-07).
      function resolveIcon(iconNameOrPath, fallback): string {
-         fallback = fallback ?? "image-missing"
--        if (!iconNameOrPath) return Quickshell.iconPath(fallback, "");
+-        fallback = fallback ?? "application-x-executable"
+-        if (!iconNameOrPath) return root.iconSource([], fallback);
++        fallback = fallback ?? "image-missing"
 +        if (!iconNameOrPath) iconNameOrPath = fallback;
 +        if (["application-x-executable", "application-x-desktop", "application-default-icon"].includes(iconNameOrPath))
 +            return Qt.resolvedUrl("../assets/hpos-application.svg").toString();
          
          // Preserve absolute icon paths; only repair the duplicated Electron
          // resources segment that some apps expose.
-@@ -712,6 +714,18 @@
+@@ -747,6 +749,19 @@ Singleton {
+             return iconNameOrPath.startsWith("file://") ? iconNameOrPath : "file://" + path;
          }
          
-         // Icon name - resolve via theme
--        return Quickshell.iconPath(iconNameOrPath, fallback);
+-        return root.iconExists(iconNameOrPath) ? Quickshell.iconPath(iconNameOrPath) : root.iconSource([], fallback);
++        // Icon name - resolve via theme
 +        // Some desktop files retain Flatpak identifiers or a file suffix.
 +        const vendorAliases = { "com.google.Chrome": "google-chrome",
 +            "com.google.ChromeBeta": "google-chrome-beta", "com.google.ChromeDev": "google-chrome-unstable" };
@@ -27,31 +60,7 @@
 +        // Resolve fallback names before constructing the provider URL, so
 +        // missing icons never depend on query-string fallback interpretation.
 +        if (Quickshell.hasThemeIcon(iconNameOrPath)) return Quickshell.iconPath(iconNameOrPath);
-+        if (Quickshell.hasThemeIcon(fallback)) return Quickshell.iconPath(fallback);
++        if (fallback && Quickshell.hasThemeIcon(fallback)) return Quickshell.iconPath(fallback);
 +        return Qt.resolvedUrl("../assets/hpos-application.svg").toString();
      }
  }
---- a/modules/background/desktopItems/DesktopItemDelegate.qml
-+++ b/modules/background/desktopItems/DesktopItemDelegate.qml
-@@ -142,6 +142,9 @@
- 
-     function _reconcilePersistedPosition(): void {
-         if (!root._componentReady || root._positionOverride
-+                || !root.outputName || root.canvasWidth <= 0 || root.canvasHeight <= 0
-+                || Number(root.workArea.width ?? 0) < root.width
-+                || Number(root.workArea.height ?? 0) < root.height
-                 || String(root.itemData?.output ?? "") !== root.outputName)
-             return
-         const arranged = DesktopItems.arrangePosition(root.outputName,
---- a/modules/background/Background.qml
-+++ b/modules/background/Background.qml
-@@ -2118,7 +2118,8 @@
- 
-                 Repeater {
-                     id: desktopItemsRepeater
--                    model: widgetCanvas._desktopItemsForOutput(bgRoot.screen?.name ?? "")
-+                    model: bgRoot.screen?.name && widgetCanvas.width > 0 && widgetCanvas.height > 0
-+                        ? widgetCanvas._desktopItemsForOutput(bgRoot.screen.name) : []
-                     delegate: DesktopItemDelegate {
-                         id: desktopItemDelegate
-                         required property var modelData

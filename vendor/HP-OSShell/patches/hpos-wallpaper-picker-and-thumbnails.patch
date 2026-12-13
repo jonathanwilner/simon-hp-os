@@ -1,34 +1,42 @@
---- a/modules/settings/BackgroundConfig.qml
-+++ b/modules/settings/BackgroundConfig.qml
-@@ -14,7 +14,7 @@ ContentPage {
+diff --git a/modules/ii/settings/BackgroundConfig.qml b/modules/ii/settings/BackgroundConfig.qml
+index 340db07..e6cab6c 100644
+--- a/modules/ii/settings/BackgroundConfig.qml
++++ b/modules/ii/settings/BackgroundConfig.qml
+@@ -15,7 +15,7 @@ ContentPage {
      settingsPageIndex: 3
      settingsPageName: Translation.tr("Background")
  
 -    property bool isIiActive: (Config.options?.panelFamily ?? "ii") === "ii"
 +    property bool isIiActive: ["ii", "iris", "hpos"].includes(Config.options?.panelFamily ?? "ii")
-     property bool isWaffleActive: Config.options?.panelFamily === "waffle"
-     property string activeSection: "source"
-     readonly property bool screensTaskActive: root.isIiActive && root.activeSection === "screens"
+     // awww plays the chosen transition: fades read one step, sweeps and circles another; shaders and None, neither
+     readonly property string awwwStepKind: {
+         if ((Config.options?.background?.backend?.provider ?? "awww") !== "awww" || !AwwwBackend.available)
+diff --git a/modules/iris/ShellIrisPanelsImpl.qml b/modules/iris/ShellIrisPanelsImpl.qml
+index 7e79c11..9099210 100644
 --- a/modules/iris/ShellIrisPanelsImpl.qml
 +++ b/modules/iris/ShellIrisPanelsImpl.qml
-@@ -220,6 +220,14 @@ Scope {
-         component: IrisLockRehearsal {}
+@@ -330,6 +330,7 @@ Item {
+     // Material's pickers, when Settings › Desktop › Picker names one. Whatever opens the gallery directly (Island,
+     // pieces, Settings) lands on the chosen one: the grid answers wallpaperSelectorOpen, the other two take it over.
+     readonly property bool materialPicker: String(Config.options?.iris?.wallpaper?.picker ?? "iris") === "material"
++        || !(Config.options?.enabledPanels ?? []).includes("irisBar")
+     readonly property bool galleryAsked: GlobalStates.wallpaperSelectorOpen
+     onGalleryAskedChanged: {
+         if (!root.galleryAsked || !root.materialPicker) return
+@@ -341,7 +342,7 @@ Item {
      }
  
-+    OnDemandPanelLoader {
-+        identifier: "irisWallpaperSelector"
-+        open: GlobalStates.wallpaperSelectorOpen
-+        requireEnabledPanel: false
-+        closeGraceMs: 250
-+        source: "../wallpaperSelector/WallpaperSelector.qml"
-+    }
-+
      OnDemandPanelLoader {
-         identifier: "irisWallpaperLauncher"
-         open: GlobalStates.wallpaperLauncherOpen
+-        identifier: "irisMaterialWallpaperSelector"
++        identifier: "irisWallpaperSelector"
+         open: root.materialPicker && GlobalStates.wallpaperSelectorOpen
+         requireEnabledPanel: false
+         closeGraceMs: 250
+diff --git a/scripts/thumbnails/generate-thumbnails-magick.sh b/scripts/thumbnails/generate-thumbnails-magick.sh
+index e20c7ee..79becdf 100755
 --- a/scripts/thumbnails/generate-thumbnails-magick.sh
 +++ b/scripts/thumbnails/generate-thumbnails-magick.sh
-@@ -52,7 +52,8 @@
+@@ -52,7 +52,8 @@ urlencode() {
  generate_thumbnail() {
      local src="$1"
      local abs_path
@@ -38,7 +46,7 @@
      # Skip files with multiple frames (GIFs, videos, etc.)
      case "${abs_path,,}" in
          *.gif|*.mp4|*.webm|*.mkv|*.avi|*.mov)
-@@ -68,9 +69,11 @@
+@@ -68,9 +69,11 @@ generate_thumbnail() {
      local out="$CACHE_DIR/$hash.png"
      mkdir -p "$CACHE_DIR"
      if [ -f "$out" ]; then
@@ -51,7 +59,7 @@
  }
  
  # Parse arguments
-@@ -102,7 +105,7 @@
+@@ -102,7 +105,7 @@ while [[ $# -gt 0 ]]; do
  done
  
  THUMBNAIL_SIZE="$(get_thumbnail_size "$SIZE_NAME")"
@@ -60,7 +68,7 @@
  
  if [ -z "$MODE" ] || [ -z "$TARGET" ]; then
      usage
-@@ -121,10 +124,17 @@
+@@ -121,10 +124,17 @@ case "$MODE" in
              echo "Directory not found: $TARGET"
              exit 2
          fi
@@ -79,18 +87,20 @@
          ;;
      *)
          usage
+diff --git a/services/Wallpapers.qml b/services/Wallpapers.qml
+index 98a6341..4768d6b 100644
 --- a/services/Wallpapers.qml
 +++ b/services/Wallpapers.qml
-@@ -501,7 +501,7 @@ Singleton {
-     readonly property list<string> extensions: ["jpg", "jpeg", "png", "webp", "avif", "bmp", "svg", "gif", "mp4", "webm", "mkv", "avi", "mov"]
+@@ -837,7 +837,7 @@ Singleton {
      property list<string> wallpapers: []
+     property list<string> folders: []
      property int _wallpaperCacheIndex: 0
 -    readonly property bool thumbnailGenerationRunning: thumbgenProc.running
 +    readonly property bool thumbnailGenerationRunning: thumbgenProc.running || thumbgenFallbackProc.running
      property real thumbnailGenerationProgress: 0
      property var _knownThumbnailOutputs: ({})
  
-@@ -1327,6 +1327,12 @@ Singleton {
+@@ -1733,6 +1733,12 @@ Singleton {
  
      Process {
          id: thumbgenFallbackProc
