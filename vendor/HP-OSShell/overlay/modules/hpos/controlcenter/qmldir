@@ -4,3 +4,4 @@ HposAudioDevices 1.0 HposAudioDevices.qml
 OmdropControl 1.0 OmdropControl.qml
 RelayControl 1.0 RelayControl.qml
 PrintingControl 1.0 PrintingControl.qml
+PasskeysControl 1.0 PasskeysControl.qml

@@ -15,7 +15,7 @@ let
   wallpaper = ./hpos-wallpaper.png;
   shell = upstream.overrideAttrs (old: {
     pname = "hp-os-runtime";
-    patches = (old.patches or []) ++ [ ../patches/inir-hpos.patch ../patches/hpos-style.patch ../patches/hpos-wallpaper-startup.patch ../patches/hpos-desktop-labels.patch ../patches/hpos-portable-icons.patch ../patches/hpos-notification-banners.patch ../patches/hpos-hide-bluebubbles-tray.patch ../patches/hpos-wallpaper-picker-and-thumbnails.patch ../patches/hpos-unified-search.patch ../patches/hpos-pulse-cpu.patch ../patches/hpos-media-key-osd.patch ../patches/hpos-centered-osd.patch ../patches/hpos-pam-service.patch ../patches/hpos-main-volume.patch ];
+    patches = (old.patches or []) ++ [ ../patches/inir-hpos.patch ../patches/hpos-style.patch ../patches/hpos-wallpaper-startup.patch ../patches/hpos-desktop-labels.patch ../patches/hpos-portable-icons.patch ../patches/hpos-notification-banners.patch ../patches/hpos-hide-bluebubbles-tray.patch ../patches/hpos-wallpaper-picker-and-thumbnails.patch ../patches/hpos-unified-search.patch ../patches/hpos-pulse-cpu.patch ../patches/hpos-media-key-osd.patch ../patches/hpos-centered-osd.patch ../patches/hpos-pam-service.patch ../patches/hpos-main-volume.patch ../patches/hpos-passkeys-bar.patch ];
     postPatch = (old.postPatch or "") + ''
       cp -r ${../overlay}/. .
       chmod -R u+w assets
@@ -47,6 +47,9 @@ let
       # Regression guard: keep primary-speaker and Audio Devices sliders routed through setNodeVolume/setSinkVolume ramp.
       grep -q 'function setNodeVolume' services/Audio.qml
       grep -q 'Audio.setNodeVolume(device.modelData, value)' modules/hpos/controlcenter/HposAudioDevices.qml
+      # Regression guard: keep HP-OS Passkeys & Vault status pill in iNiR bar and Control Center.
+      grep -q '"passkeys"' modules/iris/bar/IrisIsland.qml
+      grep -q 'PasskeysControl' modules/hpos/controlcenter/HposControlCenter.qml
     '';
   });
   touchBackend = pkgs.callPackage ../touch/backend/default.nix { };

@@ -51,7 +51,7 @@ ColumnLayout {
         root.picker = ""
         audioDevicesButton.forceActiveFocus()
     }
-    onVisibleChanged: if (visible) { root.monitor?.refresh(); hotspot.refreshStatus(); omdrop.refresh(); relay.refresh(); printing.refresh() }
+    onVisibleChanged: if (visible) { root.monitor?.refresh(); hotspot.refreshStatus(); passkeys.refresh(); omdrop.refresh(); relay.refresh(); printing.refresh() }
     Keys.onEscapePressed: event => {
         if (root.showingAudioDevices) root.closeAudioDevices()
         else {
@@ -290,6 +290,12 @@ ColumnLayout {
             ConnectionCard { model: bluetooth; detailPage: "bluetooth" }
             ConnectionCard { model: hotspot; detailPage: "network" }
             ConnectionCard { model: vpn; detailPage: "network" }
+        }
+        PasskeysControl {
+            id: passkeys
+            Layout.fillWidth: true
+            expanded: root.picker === "passkeys"
+            onDetailsRequested: root.togglePicker("passkeys")
         }
         RelayControl {
             id: relay
