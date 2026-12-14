@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Io
 import qs.modules.common.widgets
 import qs.modules.iris.components
@@ -51,9 +52,7 @@ ColumnLayout {
     }
 
     function openCenter() {
-        if (launchProc.running) return
-        launchProc.command = ["hp-os-auth-center"]
-        launchProc.running = true
+        Quickshell.execDetached(["hp-os-auth-center"])
     }
 
     Component.onCompleted: refresh()
@@ -73,8 +72,6 @@ ColumnLayout {
             }
         }
     }
-
-    Process { id: launchProc }
 
     Process {
         id: actionProc

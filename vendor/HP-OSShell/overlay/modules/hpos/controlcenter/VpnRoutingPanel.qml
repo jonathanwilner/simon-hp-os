@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.modules.common.widgets
@@ -94,8 +95,6 @@ ColumnLayout {
             warpProbe.running = true
         }
     }
-
-    Process { id: warpGuiLaunch; command: ["warp-gui"] }
 
     Process {
         id: proxyProbe
@@ -243,7 +242,7 @@ ColumnLayout {
                     visible: root.warpGuiAvailable
                     text: HposTokens.tr("Open", "打开")
                     implicitHeight: 34 * root.d
-                    onClicked: if (!warpGuiLaunch.running) warpGuiLaunch.running = true
+                    onClicked: Quickshell.execDetached(["warp-gui"])
                 }
             }
             IrisText {
