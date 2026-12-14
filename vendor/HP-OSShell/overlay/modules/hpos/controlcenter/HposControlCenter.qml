@@ -290,7 +290,7 @@ ColumnLayout {
             ConnectionCard { model: network; detailPage: "network" }
             ConnectionCard { model: bluetooth; detailPage: "bluetooth" }
             ConnectionCard { model: hotspot; detailPage: "network" }
-            ConnectionCard { model: vpn; detailPage: "network" }
+            ConnectionCard { model: vpn; detailPage: "vpn" }
         }
         PasskeysControl {
             id: passkeys
@@ -360,11 +360,14 @@ ColumnLayout {
         // A single loader keeps inactive detail lists and their delegates out of the scene.
         Loader {
             Layout.fillWidth: true
-            active: ["network", "bluetooth", "display", "system"].includes(root.picker)
-            sourceComponent: root.picker === "network" ? networkDetails : root.picker === "bluetooth" ? bluetoothDetails
+            active: ["network", "vpn", "bluetooth", "display", "system"].includes(root.picker)
+            sourceComponent: root.picker === "network" ? networkDetails
+                : root.picker === "vpn" ? vpnDetails
+                : root.picker === "bluetooth" ? bluetoothDetails
                 : root.picker === "display" ? displayDetails : systemDetails
         }
         Component { id: networkDetails; IrisNetworkList {} }
+        Component { id: vpnDetails; VpnRoutingPanel {} }
         Component { id: bluetoothDetails; IrisBluetoothList {} }
         Component { id: displayDetails; IrisDisplayList { targetScreen: root.targetScreen } }
         Component { id: systemDetails; IrisSystemList {} }
