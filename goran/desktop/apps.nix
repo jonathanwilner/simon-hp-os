@@ -72,7 +72,7 @@
     desktop-file-utils xdg-utils networkmanager_dmenu wofi ulauncher
     atuin neovim vim opencode chawan browserpass
     git gh ripgrep fd jq curl
-    gnumake cmake clang libtool nodejs_22 typescript python3 uv
+    gnumake cmake (lib.setPrio 9 clang) libtool nodejs_22 typescript python3 uv
     typst pandoc
     nil nixd nixfmt tinymist texlab ghostscript
     msmtp oama gnupg pinentry-qt pass-wayland age
