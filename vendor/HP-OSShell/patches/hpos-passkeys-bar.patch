@@ -108,3 +108,14 @@ index 6c5b6f9..b3708fb 100644
          if (kind === "tools") return "timer"
          if (kind === "focus") return "bedtime"
          if (kind === "notifications") return "notifications"
+--- a/modules/iris/settings/IrisOptions.qml
++++ b/modules/iris/settings/IrisOptions.qml
+@@ -1324,6 +1324,8 @@ Singleton {
+             glyphs: ["power_settings_new", "logout", "lock", "restart_alt", "mode_off_on", "settings_power"] },
+         controls: { description: "The face of the Control Center's bubble.",
+             glyphs: ["tune", "settings", "wifi", "toggle_on", "dashboard", "apps", "equalizer", "more_horiz"] },
++        passkeys: { description: "The face of the Passkeys & Vault bubble.",
++            glyphs: ["verified_user", "passkey", "key", "shield", "lock", "vpn_key"] },
+         tools: { description: "Shown while no timer runs.",
+             glyphs: ["timer", "hourglass_empty", "alarm", "schedule", "av_timer", "timelapse"] },
+         focus: { description: "The moon on the Do Not Disturb bubble.",

@@ -161,7 +161,6 @@ ColumnLayout {
         IrisButton {
             Layout.fillWidth: true
             text: HposTokens.tr("Open Passkeys & Vault Center", "打开通行密钥与密钥库中心")
-            enabled: !launchProc.running
             onClicked: root.openCenter()
         }
 
