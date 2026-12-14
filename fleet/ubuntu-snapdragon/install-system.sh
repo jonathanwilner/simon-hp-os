@@ -71,6 +71,7 @@ chmod 0644 /etc/pam.d/hp-os-snapdragon
 # DMS detects this administrator-managed service before its bundled defaults.
 printf 'auth include hp-os-snapdragon\naccount include hp-os-snapdragon\n' > /etc/pam.d/dankshell
 chmod 0644 /etc/pam.d/dankshell
+bash "$source_dir/../hp-os-auth/install-ubuntu-system.sh" "$user"
 "$user_home/.nix-profile/bin/non-nixos-gpu-setup"
 if [[ $default_session == hp-os ]]; then
   account="/org/freedesktop/Accounts/User$(id -u "$user")"

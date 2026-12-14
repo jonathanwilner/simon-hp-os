@@ -11,8 +11,10 @@
     dank-material-shell = { url = "github:duxlabs-dev/dux-shell"; inputs.nixpkgs.follows = "debug-tools/nixpkgs"; };
     dms-plugin-registry = { url = "github:AvengeMedia/dms-plugin-registry"; inputs.nixpkgs.follows = "nixpkgs"; };
     xwayland-satellite = { url = "github:Supreeeme/xwayland-satellite/8d135d3b2854b30fd01ea6cd6c27e523dd50a839"; inputs.nixpkgs.follows = "nixpkgs"; };
+    hp-os-auth = { url = "path:./flakes/hp-os-auth"; inputs.nixpkgs.follows = "nixpkgs"; };
+    passless = { url = "github:jonathanwilner/passless/e2652eb97394f121f3f07e6f327a93c1b7b28d13"; };
   };
-  outputs = { self, debug-tools, owly, nixpkgs, home-manager, hp-os, codex-fleet, ghostty-upstream, dank-material-shell, dms-plugin-registry, xwayland-satellite, ... }:
+  outputs = { self, debug-tools, owly, nixpkgs, home-manager, hp-os, codex-fleet, ghostty-upstream, dank-material-shell, dms-plugin-registry, xwayland-satellite, hp-os-auth, passless, ... }:
     let
       system = "aarch64-linux";
       ghosttyCpuPresentation = ghostty-upstream.packages.${system}.default.overrideAttrs (old: {
@@ -35,6 +37,10 @@
           standaloneGui = system: self.packages.${system}.omdrop-gui;
         })
         (import ./tests/agents-eval.nix { inherit nixpkgs home-manager; })
+        {
+          x86_64-linux.hpOsAuthModuleEval = hp-os-auth.checks.x86_64-linux.moduleEval;
+          aarch64-linux.hpOsAuthModuleEval = hp-os-auth.checks.aarch64-linux.moduleEval;
+        }
       ];
       apps.x86_64-linux.update-chrome-channels = let
         p = nixpkgs.legacyPackages.x86_64-linux;
@@ -87,12 +93,34 @@
       overlays.chromeChannelsSilentDebugger = import ./fleet/chrome-channels/overlay-with-args.nix {
         extraCommandLineArgs = "--silent-debugger-extension-api";
       };
+      packages.x86_64-linux.hp-os-auth = hp-os-auth.packages.x86_64-linux.default;
+      packages.aarch64-linux.hp-os-auth = hp-os-auth.packages.aarch64-linux.default;
+      packages.x86_64-linux.hp-os-auth-install-ubuntu-system = nixpkgs.legacyPackages.x86_64-linux.callPackage ./fleet/hp-os-auth/ubuntu-system.nix {};
+      packages.aarch64-linux.hp-os-auth-install-ubuntu-system = pkgs.callPackage ./fleet/hp-os-auth/ubuntu-system.nix {};
+      packages.x86_64-linux.passless = passless.packages.x86_64-linux.default;
+      packages.aarch64-linux.passless = passless.packages.aarch64-linux.default;
       nixosModules.branding = import ./fleet/ubuntu-branding/nixos.nix;
+      nixosModules.hpOsAuth = hp-os-auth.nixosModules.default;
+      nixosModules.passless = { pkgs, lib, ... }: {
+        imports = [ passless.nixosModules.default ];
+        services.passless.package = lib.mkDefault passless.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      };
+      homeModules.hpOsAuth = hp-os-auth.homeManagerModules.default;
+      homeModules.passless = { pkgs, lib, ... }: {
+        imports = [ passless.homeManagerModules.default ];
+        services.passless.package = lib.mkDefault passless.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      };
       homeModules.microsoft365 = ./fleet/microsoft365/home.nix;
       homeModules.chromeChannels = ./fleet/chrome-channels/home.nix;
       nixosConfigurations.hp-os-test = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
-        modules = [ self.nixosModules.branding { programs.hp-os-branding.enable = true; } (import ./tests/desktop-vm/configuration.nix { inherit hp-os home-manager owly; }) ];
+        modules = [
+          self.nixosModules.branding
+          { programs.hp-os-branding.enable = true; }
+          (import ./tests/desktop-vm/configuration.nix {
+            inherit hp-os home-manager owly hp-os-auth passless dank-material-shell;
+          })
+        ];
       };
       homeModules.debugTools = debug-tools.homeModules.default;
       homeModules.fleetApps = { pkgs, lib, ... }: {

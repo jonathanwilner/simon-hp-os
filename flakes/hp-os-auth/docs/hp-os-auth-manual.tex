@@ -1,0 +1,437 @@
+\documentclass[10.5pt,letterpaper]{article}
+
+\usepackage[margin=0.8in,top=0.95in,bottom=0.85in,headheight=22pt]{geometry}
+\usepackage{fontspec}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage[most]{tcolorbox}
+
+% ---------------------------------------------------------------------------
+% Classic HP Technical Manual Palette & Authorized HP Forma Typography
+% ---------------------------------------------------------------------------
+\definecolor{HPBlue}{HTML}{024AD8}
+\definecolor{HPInk}{HTML}{182431}
+\definecolor{HPMuted}{HTML}{536070}
+\definecolor{HPRule}{HTML}{D0D7E2}
+\definecolor{HPLightBg}{HTML}{F4F7FC}
+\definecolor{HPCodeBg}{HTML}{F3F5F8}
+\definecolor{HPCautionRed}{HTML}{C62828}
+\definecolor{HPCautionBg}{HTML}{FDF2F2}
+\definecolor{HPNoteBg}{HTML}{EEF4FF}
+\definecolor{HPOkGreen}{HTML}{087A45}
+
+\setmainfont{HPFormaDJROffice-Regular.ttf}[
+  Path = /home/jonathan/src/pdf-ppt-kit/assets/fonts/ttf/,
+  BoldFont = HPFormaDJROffice-Bold.ttf,
+  ItalicFont = HPFormaDJROffice-Italic.ttf,
+  BoldItalicFont = HPFormaDJROffice-BoldItalic.ttf
+]
+\setmonofont{JetBrainsMonoNerdFontMono-Regular.ttf}[
+  Path = /etc/profiles/per-user/jonathan/share/fonts/truetype/NerdFonts/JetBrainsMono/,
+  BoldFont = JetBrainsMonoNerdFontMono-Bold.ttf,
+  Scale = 0.82
+]
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=HPBlue,
+  urlcolor=HPBlue,
+  pdftitle={HP-OS Passkeys and Vault (hp-os-auth) Technical Reference Manual},
+  pdfauthor={HP-OS / GMT-OS Engineering}
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.28}
+
+% Section formatting (Classic HP numbered technical manual style)
+\titleformat{\section}
+  {\Large\bfseries\color{HPInk}}
+  {\color{HPBlue}\thesection\quad}{0pt}{}
+  [\vspace{2pt}{\color{HPBlue}\titlerule[1.1pt]}]
+\titlespacing*{\section}{0pt}{16pt}{8pt}
+
+\titleformat{\subsection}
+  {\large\bfseries\color{HPInk}}
+  {\color{HPBlue}\thesubsection\quad}{0pt}{}
+\titlespacing*{\subsection}{0pt}{12pt}{4pt}
+
+% Running headers and footers
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{HPMuted}\textbf{HP-OS Passkeys \& Vault (\texttt{hp-os-auth})}}
+\fancyhead[R]{\small\color{HPMuted}Technical Reference Manual \textbar\ \texttt{HP-OS-MAN-AUTH-010}}
+\fancyfoot[L]{\small\color{HPMuted}Edition 1 \textbullet\ 12 Dec 2026 \textbullet\ HP-OS / GMT-OS Linux Fleet}
+\fancyfoot[R]{\small\color{HPInk}\textbf{Page \thepage}}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{HPRule}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrulewidth}{0.5pt}
+\renewcommand{\footrule}{\hbox to\headwidth{\color{HPRule}\leaders\hrule height \footrulewidth\hfill}}
+
+% Classic HP Callout Boxes
+\newtcolorbox{hpnote}[1][NOTE]{
+  colback=HPNoteBg,
+  colframe=HPBlue,
+  coltitle=white,
+  fonttitle=\bfseries\small,
+  title=#1,
+  boxrule=0.6pt,
+  leftrule=3pt,
+  arc=3pt,
+  left=8pt,right=8pt,top=6pt,bottom=6pt,
+  before skip=8pt, after skip=8pt
+}
+
+\newtcolorbox{hpcaution}[1][CAUTION]{
+  colback=HPCautionBg,
+  colframe=HPCautionRed,
+  coltitle=white,
+  fonttitle=\bfseries\small,
+  title=#1,
+  boxrule=0.6pt,
+  leftrule=3pt,
+  arc=3pt,
+  left=8pt,right=8pt,top=6pt,bottom=6pt,
+  before skip=8pt, after skip=8pt
+}
+
+\newtcolorbox{hpexample}[1]{
+  colback=HPLightBg,
+  colframe=HPRule,
+  coltitle=HPInk,
+  colbacktitle=white,
+  fonttitle=\bfseries\small,
+  title={\color{HPBlue}EXAMPLE:\ } #1,
+  boxrule=0.6pt,
+  leftrule=3pt,
+  arc=3pt,
+  left=8pt,right=8pt,top=6pt,bottom=6pt,
+  before skip=8pt, after skip=8pt
+}
+
+\newtcolorbox{hpcode}{
+  colback=HPCodeBg,
+  colframe=HPRule,
+  boxrule=0.5pt,
+  arc=3pt,
+  left=8pt,right=8pt,top=5pt,bottom=5pt,
+  before skip=5pt, after skip=7pt,
+  fontupper=\ttfamily\small\color{HPInk}
+}
+
+\newcommand{\figframe}[3]{%
+  \begin{figure}[htbp]
+    \centering
+    \fcolorbox{HPRule}{white}{\includegraphics[width=#1\linewidth]{#2}}
+    \caption{\small\color{HPMuted}#3}
+  \end{figure}
+}
+
+\begin{document}
+
+% ===========================================================================
+% TITLE PAGE — Classic HP Technical Reference Manual Cover
+% ===========================================================================
+\thispagestyle{empty}
+\vspace*{0.1in}
+\noindent
+\begin{tabularx}{\linewidth}{@{}X r@{}}
+  \includegraphics[height=0.68in]{/home/jonathan/src/pdf-ppt-kit/assets/logos/logo_HP_Electric_Blue_keyline.png}
+  & \raisebox{0.2in}{\parbox[b]{3.4in}{\raggedleft\small\color{HPMuted}
+    \textbf{Document Part Number:} \texttt{HP-OS-MAN-AUTH-010}\\
+    \textbf{Edition:} First Edition (12 Dec 2026)\\
+    \textbf{Software Release:} \texttt{hp-os-auth 0.1.0} / \texttt{passless 0.20.2}
+  }}
+\end{tabularx}
+
+\vspace{0.2in}
+{\color{HPBlue}\rule{\linewidth}{2.2pt}}
+\vspace{0.22in}
+
+{\fontsize{26}{31}\selectfont\bfseries\color{HPInk} HP-OS Passkeys \& Vault\par}
+\vspace{0.06in}
+{\fontsize{15}{20}\selectfont\color{HPBlue} Operator and User Technical Reference Manual\par}
+\vspace{0.12in}
+{\normalsize\color{HPMuted} Unattended WebAuthn Passkey Allowlisting, TPM 2.0 Owner Wallet Auto-Open, Password Vault Chain, and Three-Tier Escape Valve for HP-OS / GMT-OS Linux Workstations\par}
+
+\vspace{0.22in}
+
+\begin{tcolorbox}[colback=HPLightBg,colframe=HPRule,boxrule=0.7pt,arc=4pt,left=12pt,right=12pt,top=9pt,bottom=9pt]
+\textbf{Purpose of This Manual}\\[4pt]
+This manual explains how to configure, operate, verify, and safely bypass the HP-OS automatic passkey and wallet unlock system (\texttt{hp-os-auth}) on NixOS-managed HP-OS and GMT-OS workstations, including Slazenger and Armstrong. It covers both the graphical Control Center (\texttt{hp-os-auth-center}) for daily users and the command-line tools (\texttt{hp-os-auth}, \texttt{hp-os-auth-escape}) for administrators.
+
+\vspace{5pt}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\textbf{Target Hosts:} & HP-OS / GMT-OS Linux workstations running Niri Wayland, SDDM, and \texttt{passless}. \\
+\textbf{Key Safety Guarantees:} & Zero PAM lockout (\texttt{security.pam.services.*} is untouched); zero PCR~7 TPM binding; zero plaintext secrets in logs or agent responses. \\
+\textbf{Default Allowlist:} & 12 pre-approved relying-party domains across HP (3), Microsoft (6), and Google (3). \\
+\end{tabularx}
+\end{tcolorbox}
+
+\vspace{0.05in}
+\setcounter{tocdepth}{1}
+\tableofcontents
+\vspace{0.08in}
+{\color{HPRule}\rule{\linewidth}{0.5pt}}\\[2pt]
+{\scriptsize\color{HPMuted}
+Copyright \textcopyright\ 2026 HP-OS / GMT-OS Workstation Engineering. Verified live on NixOS hosts running \texttt{hp-os-auth 0.1.0} and \texttt{passless-rs 0.20.2}.}
+\newpage
+
+% ===========================================================================
+% CHAPTER 1: SYSTEM OVERVIEW & SDDM LOGIN FLOW
+% ===========================================================================
+\section{System Overview and SDDM Login Flow}
+
+\texttt{hp-os-auth} removes repetitive security prompts on trusted corporate and personal websites without weakening workstation login security. It coordinates four components that run inside the user's Niri Wayland desktop session:
+
+\begin{itemize}[leftmargin=1.6em,itemsep=3pt]
+  \item \textbf{Unattended Passkey Allowlist (\texttt{passless}):} Automatically approves WebAuthn sign-in requests (\texttt{GetAssertion}) for trusted domains (HP, Microsoft, Google, and user-added domains) while continuing to prompt for unknown domains and for new passkey registrations (\texttt{MakeCredential}).
+  \item \textbf{TPM 2.0 Owner Wallet Auto-Open (\texttt{hpos-tpm-wallet-unlock.service}):} Silently unlocks KDE Wallet (\texttt{ksecretd}) after desktop sign-in using the workstation's hardware TPM~2.0 chip under \texttt{ESYS\_TR\_RH\_OWNER} without binding PCR~7.
+  \item \textbf{Password Vault Chain (\texttt{Chrome/ksecretd -> pass}):} Queries Chrome saved logins first and falls back to the local GPG \texttt{pass} store, returning opaque \texttt{cred://} handles instead of plaintext passwords.
+  \item \textbf{Three-Tier Escape Valve (\texttt{hp-os-auth-escape}):} Lets any user or administrator disable automatic passkeys and TPM auto-unlock instantly from the GUI, CLI/SSH, or the \texttt{systemd-boot} menu.
+\end{itemize}
+
+\subsection{How SDDM Login Integrates Safely (Zero PAM Lockout)}
+
+On Slazenger, SDDM supports both password login (\texttt{pam\_kwallet}) and fingerprint login (\texttt{fprintAuth}). When a user logs in with a password, \texttt{pam\_kwallet} unlocks KDE Wallet during login. When a user logs in with a fingerprint, PAM does not receive a password, so KDE Wallet starts locked and Chrome prompts for a wallet password.
+
+\texttt{hp-os-auth} solves this without touching \texttt{security.pam.services.sddm}. After SDDM opens the Niri Wayland session, \texttt{hpos-tpm-wallet-unlock.service} runs automatically in the user session before \texttt{passless.service}, unseals the 56-byte KDE Wallet key from TPM~2.0, and unlocks \texttt{ksecretd} over D-Bus (\texttt{pamOpen}). If the TPM is not yet enrolled or the Escape Valve is active, the service exits with status~\texttt{0} and login proceeds normally.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=0.55cm and 0.65cm,
+  box/.style={rectangle, rounded corners=4pt, draw=HPBlue, line width=0.8pt, fill=white, text width=2.85cm, align=center, minimum height=1.15cm, font=\small},
+  darkbox/.style={rectangle, rounded corners=4pt, draw=HPInk, line width=0.8pt, fill=HPLightBg, text width=2.85cm, align=center, minimum height=1.15cm, font=\small},
+  warnbox/.style={rectangle, rounded corners=4pt, draw=HPCautionRed, line width=0.8pt, fill=HPCautionBg, text width=8.6cm, align=center, minimum height=0.78cm, font=\small},
+  arr/.style={-{Stealth[length=6pt]}, line width=0.9pt, color=HPBlue}
+]
+  \node[darkbox] (sddm) {\textbf{1. SDDM Login}\\Password or\\Fingerprint\\{\scriptsize (PAM untouched)}};
+  \node[box, right=of sddm] (tpm) {\textbf{2. TPM 2.0 Unlock}\\\texttt{hpos-tpm-wallet}\\Owner Hierarchy\\{\scriptsize (No PCR 7)}};
+  \node[box, right=of tpm] (ksec) {\textbf{3. ksecretd Open}\\D-Bus \texttt{pamOpen}\\Chrome + Vault\\{\scriptsize (1,361 logins)}};
+  \node[box, right=of ksec] (passless) {\textbf{4. passless FIDO2}\\Live Allowlist\\HP / MS / Google\\{\scriptsize (0 ms reload)}};
+
+  \draw[arr] (sddm) -- (tpm);
+  \draw[arr] (tpm) -- (ksec);
+  \draw[arr] (ksec) -- (passless);
+
+  \node[warnbox, below=0.7cm of $(tpm.south)!0.5!(ksec.south)$] (esc) {
+    \textbf{\color{HPCautionRed}Escape Valve Guard (Checked Before Steps 2 \& 4):}\quad
+    \texttt{hpos.auth=off} (boot) \textbar\ \texttt{/var/lib/hpos-auth/DISABLED} \textbar\ \texttt{\textasciitilde/.config/hpos-auth/DISABLED}
+  };
+  \draw[-{Stealth[length=5pt]}, dashed, color=HPCautionRed, line width=0.8pt] (esc.north -| tpm.south) -- (tpm.south);
+  \draw[-{Stealth[length=5pt]}, dashed, color=HPCautionRed, line width=0.8pt] (esc.north -| passless.south) -- (passless.south);
+\end{tikzpicture}
+\caption{\small\color{HPMuted}End-to-end HP-OS / GMT-OS authentication flow from SDDM login to unattended WebAuthn passkey assertion.}
+\end{figure}
+
+\begin{hpnote}[DESKTOP TOOLBAR STATUS (DMS INTEGRATION)]
+\texttt{hp-os-auth} installs the desktop application entry \textbf{HP-OS Passkeys \& Vault} (\texttt{hp-os-auth-center}) in the application launcher and integrates with SDDM user sessions automatically. A dedicated DankMaterialShell (DMS) top-bar status pill for one-click toggle from the taskbar is not yet installed on Slazenger and can be added as a follow-up DMS plugin.
+\end{hpnote}
+
+\newpage
+% ===========================================================================
+% CHAPTER 2: QUICK START — CONTROL CENTER GUI
+% ===========================================================================
+\section{Quick Start: Using the Control Center (\texttt{hp-os-auth-center})}
+
+Daily users manage passkey rules, TPM wallet sealing, and emergency recovery from the \textbf{HP-OS Passkeys \& Vault Control Center}. Open it from the HP-OS / GMT-OS application launcher by searching for \textbf{Passkeys} or run:
+
+\begin{hpcode}
+hp-os-auth-center
+\end{hpcode}
+
+The Control Center binds strictly to \texttt{127.0.0.1} on a local port and protects every write action with a per-session CSRF header (\texttt{X-HPOS-CSRF}).
+
+\figframe{0.98}{/home/jonathan/src/nixos-agent-gui-harness/flakes/hp-os-auth/docs/figures/fig_full_ui.png}{Live view of \texttt{hp-os-auth-center} showing the status bar, 12-rule Unattended Passkey Allowlist Manager (left), TPM 2.0 Auto-Open, Password Vault Chain, Emergency Escape Valve (right), and Recent Non-Secret Activity Log (bottom).}
+
+\subsection{Reading the Four Top-Bar Status Capsules}
+
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Status Capsule} & \textbf{Operational Meaning} \\
+\midrule
+\textbf{PASSKEY ALLOWLIST: ACTIVE (12)} & Unattended passkey sign-in is enabled and 12 relying-party rules are active. Changes to \texttt{PAUSED} if the master switch is turned off. \\
+\textbf{TPM 2.0 OWNER $\cdot$ NO PCR 7} & Hardware TPM~2.0 (\texttt{/dev/tpmrm0}) is available under \texttt{ESYS\_TR\_RH\_OWNER}. Changes to \texttt{SEALED (NO PCR 7)} after one-time wallet enrollment. \\
+\textbf{PRIMARY: CHROME-KSECRETD $\rightarrow$ PASS} & Vault lookups check Chrome logins unlocked by \texttt{ksecretd} first and fall back to GPG \texttt{pass} if no Chrome entry matches. \\
+\textbf{ESCAPE VALVE: ARMED} & Normal operation. Turns crimson (\texttt{ACTIVE — AUTO-AUTH OFF}) whenever any escape trigger is engaged. \\
+\bottomrule
+\end{tabularx}
+
+\newpage
+% ===========================================================================
+% CHAPTER 3: PASSKEY ALLOWLIST MANAGER + WORKED EXAMPLES
+% ===========================================================================
+\section{Managing the Unattended Passkey Allowlist}
+
+\texttt{passless} monitors \texttt{\textasciitilde/.config/hpos-auth/allowlist.json} (file mode \texttt{0600}) for changes. Every toggle, addition, or removal in the Control Center writes atomically and reloads in \texttt{passless} in \textbf{0 ms} without restarting \texttt{passless.service}.
+
+\figframe{0.78}{/home/jonathan/src/nixos-agent-gui-harness/flakes/hp-os-auth/docs/figures/fig_allowlist.png}{Unattended Passkey Allowlist Manager: master toggle, Quick Add bar, Dry-Run RP Policy Tester, and grouped HP / Microsoft / Google domain rules.}
+
+\subsection{Default Pre-Seeded Relying-Party Domains}
+
+\begin{tabularx}{\linewidth}{@{}p{1.25in} p{2.3in} p{0.9in} X@{}}
+\toprule
+\textbf{Group} & \textbf{Default Domains} & \textbf{Subdomains} & \textbf{Behavior} \\
+\midrule
+\textbf{HP (3)} & \texttt{hp.com}, \texttt{hpe.com}, \texttt{hpconsumertests.com} & Included (\texttt{*.}) & Auto-approves sign-in (\texttt{GetAssertion}); prompts on registration. \\
+\textbf{Microsoft (6)} & \texttt{microsoft.com}, \texttt{microsoftonline.com}, \texttt{live.com}, \texttt{office.com}, \texttt{microsoft365.com}, \texttt{sharepoint.com} & Included (\texttt{*.}) & Auto-approves Entra ID, Teams, Outlook, and M365 sign-ins; prompts on registration. \\
+\textbf{Google (3)} & \texttt{google.com}, \texttt{gmail.com}, \texttt{youtube.com} & Included (\texttt{*.}) & Auto-approves Google Workspace and Gmail sign-ins; prompts on registration. \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Worked Examples: Passkey Allowlist}
+
+\begin{hpexample}{1 — Signing in to Microsoft 365 (Automatic Assertion)}
+\textbf{Scenario:} You open Outlook or Teams and Microsoft prompts for your security key at \texttt{login.microsoftonline.com}.\\[3pt]
+\textbf{What happens:} \texttt{passless} checks \texttt{allowlist.json}, matches the rule \texttt{*.microsoftonline.com} (Group: Microsoft, \texttt{enabled: true}), verifies the Escape Valve is not active, and returns the WebAuthn assertion automatically without a desktop popup. Suffix spoofing (such as \texttt{evilmicrosoftonline.com}) is rejected.\\[3pt]
+\textbf{Verify via CLI:}
+\begin{hpcode}
+\$ hp-os-auth allowlist check login.microsoftonline.com\\
+\{ "allowed": true, "reason": "allowed", "matchedDomain": "microsoftonline.com", "group": "Microsoft" \}
+\end{hpcode}
+\end{hpexample}
+
+\begin{hpexample}{2 — Registering a New Passkey (Always Prompts by Default)}
+\textbf{Scenario:} You add a new passkey to your Microsoft account (\texttt{MakeCredential}).\\[3pt]
+\textbf{What happens:} Even for allowlisted domains, \texttt{allowRegistration} defaults to \texttt{false}. \texttt{passless} still shows an explicit interactive confirmation prompt so a background tab cannot silently enroll a new credential.\\[3pt]
+\textbf{Verify in the GUI or CLI:} Enter \texttt{login.microsoftonline.com} in \textbf{Dry-Run RP Policy Tester}, check \textbf{Registration}, and click \textbf{TEST RP} (or run \texttt{hp-os-auth allowlist check login.microsoftonline.com --registration}). Result: \texttt{registration\_not\_allowed}.
+\end{hpexample}
+
+\begin{hpexample}{3 — Adding a New Domain (\texttt{workday.com}) with 0 ms Live Reload}
+\textbf{GUI method:} In \textbf{Quick Add Relying Party Domain}, type \texttt{workday.com}, select group \textbf{HP} (or \textbf{Custom}), leave \textbf{Include *.subdomains} checked, and click \textbf{+ ADD DOMAIN}.\\[3pt]
+\textbf{CLI method:}
+\begin{hpcode}
+\$ hp-os-auth allowlist add workday.com --group HP\\
+\$ hp-os-auth allowlist check wd5.myworkday.com
+\end{hpcode}
+To remove a domain later, click \texttt{\texttimes} next to the rule in the GUI or run \texttt{hp-os-auth allowlist remove workday.com}. Click \textbf{RESTORE DEFAULTS} at any time to restore the 12 HP/Microsoft/Google rules while preserving custom entries.
+\end{hpexample}
+
+\newpage
+% ===========================================================================
+% CHAPTER 4: TPM 2.0 WALLET AUTO-OPEN & PASSWORD VAULT CHAIN
+% ===========================================================================
+\section{TPM 2.0 Wallet Auto-Open and Password Vault Chain}
+
+The right-hand column of the Control Center groups the three hardware and security operations: TPM~2.0 wallet sealing, the opaque Password Vault Chain, and the Emergency Escape Valve.
+
+\figframe{0.58}{/home/jonathan/src/nixos-agent-gui-harness/flakes/hp-os-auth/docs/figures/fig_ops_stack.png}{Right-hand operational stack: TPM 2.0 Auto-Open (No PCR 7), Password Vault Chain showing live Chrome login count, and Emergency Escape Valve with one-click copy recovery commands.}
+
+\subsection{One-Time TPM 2.0 Wallet Setup (Kernel-Safe, No PCR 7)}
+
+\begin{hpexample}{4 — Sealing Your KDE Wallet Password Once to TPM 2.0}
+\textbf{Goal:} Allow fingerprint logins at SDDM to open \texttt{ksecretd}/KWallet silently without ever asking for a wallet password or breaking after kernel/BIOS updates.\\[4pt]
+\textbf{GUI Steps:}
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+  \item Confirm the telemetry pill shows \texttt{/dev/tpmrm0: READY}.
+  \item Type your existing KDE Wallet password into \textbf{Seal KWallet Password to TPM 2.0 (One-Time Setup)}.
+  \item Click \textbf{SEAL TO TPM}. \texttt{hp-os-auth} derives the 56-byte KDE Wallet PBKDF2-SHA512 hash in memory, seals it to \texttt{ESYS\_TR\_RH\_OWNER} (\texttt{bindPcr7 = false}), and immediately clears the input field.
+  \item Click \textbf{TEST AUTO-OPEN} to confirm \texttt{ksecretd} reports \texttt{UNLOCKED}.
+\end{enumerate}
+\textbf{CLI Equivalent:}
+\begin{hpcode}
+\$ hp-os-auth seal-wallet\\
+\$ hp-os-auth unlock-wallet --strict
+\end{hpcode}
+To remove the sealed TPM blobs at any time, click \textbf{CLEAR SEAL} or run \texttt{hp-os-auth clear-wallet-seal}.
+\end{hpexample}
+
+\subsection{Using the Password Vault Chain}
+
+\begin{hpexample}{5 — Testing an Opaque \texttt{cred://} Vault Lookup}
+\textbf{Goal:} Verify that a saved credential exists for a site without exposing plaintext bytes.\\[3pt]
+\textbf{GUI Steps:} Type \texttt{login.microsoftonline.com} into \textbf{Test Opaque cred:// Lookup} and click \textbf{LOOKUP}. The result well displays an opaque handle (for example \texttt{cred://chrome-ksecretd/...}) and the matched username. Zero password bytes are returned or logged.\\[3pt]
+\textbf{CLI Equivalent:}
+\begin{hpcode}
+\$ hp-os-auth lookup --domain login.microsoftonline.com\\
+\$ hp-os-auth audit --limit 10
+\end{hpcode}
+\end{hpexample}
+
+\newpage
+% ===========================================================================
+% CHAPTER 5: EMERGENCY ESCAPE VALVE & RECOVERY
+% ===========================================================================
+\section{Emergency Escape Valve and Recovery Procedures}
+
+\begin{hpcaution}[THREE INDEPENDENT RECOVERY TIERS]
+You never need to edit Nix files or reinstall the operating system to stop automatic passkey approval or TPM wallet auto-unlock. All three recovery tiers work independently and take precedence over allowlist rules.
+\end{hpcaution}
+
+\begin{tabularx}{\linewidth}{@{}p{1.0in} p{2.35in} X@{}}
+\toprule
+\textbf{Tier} & \textbf{Trigger Method} & \textbf{Effect and Scope} \\
+\midrule
+\textbf{Tier 1 (Instant)} & GUI red button or \texttt{hp-os-auth-escape disable} & Creates \texttt{\textasciitilde/.config/hpos-auth/DISABLED} (or \texttt{/var/lib/hpos-auth/DISABLED} as root). Takes effect immediately with no reboot. \\
+\textbf{Tier 2 (Boot Menu)} & Select \texttt{NixOS (SAFE AUTH ESCAPE - hpos.auth=off)} & Appends \texttt{hpos.auth=off} to kernel command line for that boot. Both \texttt{passless} and \texttt{hpos-tpm-wallet-unlock} stay disabled automatically. \\
+\textbf{Tier 3 (Rollback)} & \texttt{sudo nixos-rebuild switch --rollback} & Reverts the entire NixOS system to the prior generation. \\
+\bottomrule
+\end{tabularx}
+
+\begin{hpexample}{6 — Activating and Clearing the Escape Valve Over SSH}
+\begin{hpcode}
+\# 1. Disable all automatic passkeys and TPM wallet auto-unlock immediately\\
+\$ hp-os-auth-escape disable\\[4pt]
+\# 2. Confirm ESCAPED (DISABLED) status\\
+\$ hp-os-auth status\\
+HP-OS Auth Status: ESCAPED (DISABLED)\\[4pt]
+\# 3. Re-enable normal operation when ready\\
+\$ hp-os-auth-escape enable\\
+\$ hp-os-auth status\\
+HP-OS Auth Status: ACTIVE
+\end{hpcode}
+\end{hpexample}
+
+\newpage
+% ===========================================================================
+% APPENDIX A: COMPLETE CLI & FILE QUICK REFERENCE
+% ===========================================================================
+\section{Appendix A: CLI, File Paths, and Module Quick Reference}
+
+\subsection{Command Reference}
+
+\begin{tabularx}{\linewidth}{@{}p{2.75in} X@{}}
+\toprule
+\textbf{Command} & \textbf{Description} \\
+\midrule
+\texttt{hp-os-auth-center} & Launch the HarmonyOS~7 / GMT-OS Passkeys \& Vault Control Center GUI. \\
+\texttt{hp-os-auth status [--json]} & Show Escape Valve, allowlist counts, VaultChain counts, and TPM~2.0 status. \\
+\texttt{hp-os-auth allowlist list --json} & Print all passkey relying-party rules in JSON. \\
+\texttt{hp-os-auth allowlist add DOMAIN [--group G]} & Add or update a domain rule (matches subdomains by default). \\
+\texttt{hp-os-auth allowlist remove DOMAIN} & Remove a domain rule from \texttt{allowlist.json}. \\
+\texttt{hp-os-auth allowlist check RP [--registration]} & Dry-run evaluate a relying-party ID for assertion or registration. \\
+\texttt{hp-os-auth seal-wallet} & One-time seal of KDE Wallet 56-byte hash into TPM~2.0 Owner hierarchy. \\
+\texttt{hp-os-auth unlock-wallet [--strict]} & Silently unseal and unlock \texttt{ksecretd}/KWallet via D-Bus \texttt{pamOpen}. \\
+\texttt{hp-os-auth clear-wallet-seal} & Delete TPM~2.0 sealed wallet blobs. \\
+\texttt{hp-os-auth lookup --domain DOMAIN} & Return an opaque \texttt{cred://} handle (0 plaintext bytes exposed). \\
+\texttt{hp-os-auth audit --limit N} & Display the last \texttt{N} scrubbed non-secret JSONL audit events. \\
+\texttt{hp-os-auth-escape disable | enable | status} & Toggle or inspect the instant Escape Valve sentinel file. \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Authoritative File Paths and Systemd Units}
+
+\begin{tabularx}{\linewidth}{@{}p{2.85in} X@{}}
+\toprule
+\textbf{Path or Unit} & \textbf{Role} \\
+\midrule
+\texttt{\textasciitilde/.config/hpos-auth/allowlist.json} & Live-reloaded user passkey allowlist (mode \texttt{0600}, watched by \texttt{passless}). \\
+\texttt{\textasciitilde/.local/state/hpos-auth/audit.jsonl} & Non-secret JSONL audit log (passwords and tokens are scrubbed). \\
+\texttt{/etc/hpos-auth/default-allowlist.json} & System-wide declarative default rules (12 HP/Microsoft/Google domains). \\
+\texttt{passless.service} (user) & Virtual FIDO2/WebAuthn authenticator reading \texttt{PASSLESS\_ALLOWLIST\_FILE}. \\
+\texttt{hpos-tpm-wallet-unlock.service} (user) & Runs \texttt{Before=passless.service} on desktop login to auto-open \texttt{ksecretd}. \\
+\texttt{/boot/loader/entries/}\newline\texttt{nixos-zz-hpos-auth-escape.conf} & \texttt{systemd-boot} safe escape entry (\texttt{hpos.auth=off}). \\
+\bottomrule
+\end{tabularx}
+
+\end{document}

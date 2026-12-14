@@ -52,6 +52,7 @@ udevadm control --reload-rules
 udevadm trigger --subsystem-match=misc --sysname-match=uinput
 udevadm trigger --subsystem-match=misc --sysname-match=uhid
 udevadm trigger --subsystem-match=drm
+bash "$source_dir/../../fleet/hp-os-auth/install-ubuntu-system.sh" "$user"
 # Respect an existing Tailscale installation and its credentials. A new daemon
 # starts logged out. This script never runs tailscale up, login, or an auth key.
 if ! systemctl cat tailscaled.service >/dev/null 2>&1 || grep -q "# HP-OS managed Tailscale unit" /etc/systemd/system/tailscaled.service 2>/dev/null; then

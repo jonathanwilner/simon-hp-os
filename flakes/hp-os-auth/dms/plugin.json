@@ -1,0 +1,16 @@
+{
+  "id": "hpOsAuth",
+  "name": "HP-OS Passkeys",
+  "description": "HP-OS unattended passkey allowlist, TPM 2.0 wallet unlock, and Escape Valve",
+  "version": "1.0.0",
+  "author": "hp-os",
+  "icon": "verified_user",
+  "type": "widget",
+  "component": "./HpOsAuthWidget.qml",
+  "capabilities": [
+    "dankbar-widget"
+  ],
+  "permissions": [
+    "process"
+  ]
+}

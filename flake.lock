@@ -272,6 +272,22 @@
       },
       "parent": []
     },
+    "hp-os-auth": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "path": "./flakes/hp-os-auth",
+        "type": "path"
+      },
+      "original": {
+        "path": "./flakes/hp-os-auth",
+        "type": "path"
+      },
+      "parent": []
+    },
     "inir": {
       "flake": false,
       "locked": {
@@ -367,6 +383,22 @@
         "type": "github"
       }
     },
+    "nixpkgs_5": {
+      "locked": {
+        "lastModified": 1792116957,
+        "narHash": "sha256-EjZqHKObBfIOeHZnMRVV87HB3pPq/WBkmRJWyFxmZu8=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "f20cd90e28fe0403873f473b29e42662cd86e8c4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "owly": {
       "inputs": {
         "nixpkgs": [
@@ -388,6 +420,25 @@
         "type": "github"
       }
     },
+    "passless": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_5"
+      },
+      "locked": {
+        "lastModified": 1797125781,
+        "narHash": "sha256-4Q6nRnl+W/+Q2eYglRW0ORuiZq1hRrb+3/Qb/zsOwm0=",
+        "owner": "jonathanwilner",
+        "repo": "passless",
+        "rev": "e2652eb97394f121f3f07e6f327a93c1b7b28d13",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jonathanwilner",
+        "repo": "passless",
+        "rev": "e2652eb97394f121f3f07e6f327a93c1b7b28d13",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "codex-fleet": "codex-fleet",
@@ -397,8 +448,10 @@
         "ghostty-upstream": "ghostty-upstream",
         "home-manager": "home-manager_2",
         "hp-os": "hp-os",
+        "hp-os-auth": "hp-os-auth",
         "nixpkgs": "nixpkgs_4",
         "owly": "owly",
+        "passless": "passless",
         "xwayland-satellite": "xwayland-satellite"
       }
     },

@@ -1,0 +1,992 @@
+"""VaultChain credential broker: Chrome 157 + ksecretd primary, pass fallback, opaque cred:// handles."""
+
+from __future__ import annotations
+
+import ctypes
+import functools
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import ssl as _ssl_anchor  # Ensures OpenSSL libcrypto is loaded in process memory
+import subprocess
+import tempfile
+from typing import Any, Callable
+import urllib.parse
+
+from .allowlist import append_audit_event, default_audit_path, default_config_dir, normalize_domain
+from .escape import DEFAULT_CMDLINE_PATH, DEFAULT_SYSTEM_FLAG, is_escaped
+
+_ = _ssl_anchor  # Keep explicit reference so linters do not strip the OpenSSL anchor import
+
+CHROMIUM_FALLBACK_KEY = b"peanuts"
+CHROMIUM_PBKDF2_SALT = b"saltysalt"
+CHROMIUM_AES_IV = b" " * 16
+CHROMIUM_DOMAIN_HASH_MIN_META_VERSION = 24
+CHROMIUM_DOMAIN_HASH_LEN = 32
+
+
+def default_chrome_config_dir() -> Path:
+    """Return the default Google Chrome user configuration directory."""
+    override = os.environ.get("HPOS_CHROME_CONFIG_DIR")
+    if override:
+        return Path(override).expanduser()
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg).expanduser() if xdg else (Path.home() / ".config")
+    return base / "google-chrome"
+
+
+def default_pass_dir() -> Path:
+    """Return the default password-store directory."""
+    override = os.environ.get("PASSWORD_STORE_DIR")
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".password-store"
+
+
+def _default_cmd_runner(
+    cmd: list[str],
+    *,
+    input_bytes: bytes | None = None,
+    env: dict[str, str] | None = None,
+    timeout: float = 10.0,
+) -> subprocess.CompletedProcess[bytes]:
+    try:
+        return subprocess.run(
+            cmd,
+            input=input_bytes,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            check=False,
+            timeout=timeout,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+        return subprocess.CompletedProcess(
+            args=cmd,
+            returncode=127,
+            stdout=b"",
+            stderr=str(exc).encode("utf-8", errors="replace"),
+        )
+
+
+@functools.lru_cache(maxsize=1)
+def _load_libcrypto() -> ctypes.CDLL | None:
+    """Locate and bind OpenSSL libcrypto already mapped into Python via stdlib `ssl`."""
+    candidates: list[str] = []
+    try:
+        maps_text = Path("/proc/self/maps").read_text(encoding="utf-8", errors="replace")
+        candidates.extend(sorted(set(re.findall(r"(/\S*libcrypto\.so\S*)", maps_text))))
+    except OSError:
+        pass
+    for fallback_name in ("libcrypto.so.3", "libcrypto.so.1.1", "libcrypto.so"):
+        candidates.append(fallback_name)
+
+    for path in candidates:
+        try:
+            lib = ctypes.CDLL(path)
+            lib.EVP_CIPHER_CTX_new.restype = ctypes.c_void_p
+            lib.EVP_CIPHER_CTX_new.argtypes = []
+            lib.EVP_CIPHER_CTX_free.restype = None
+            lib.EVP_CIPHER_CTX_free.argtypes = [ctypes.c_void_p]
+            lib.EVP_aes_128_cbc.restype = ctypes.c_void_p
+            lib.EVP_aes_128_cbc.argtypes = []
+            lib.EVP_EncryptInit_ex.restype = ctypes.c_int
+            lib.EVP_EncryptInit_ex.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_char_p,
+                ctypes.c_char_p,
+            ]
+            lib.EVP_EncryptUpdate.restype = ctypes.c_int
+            lib.EVP_EncryptUpdate.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_char_p,
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.c_char_p,
+                ctypes.c_int,
+            ]
+            lib.EVP_EncryptFinal_ex.restype = ctypes.c_int
+            lib.EVP_EncryptFinal_ex.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_char_p,
+                ctypes.POINTER(ctypes.c_int),
+            ]
+            lib.EVP_DecryptInit_ex.restype = ctypes.c_int
+            lib.EVP_DecryptInit_ex.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_char_p,
+                ctypes.c_char_p,
+            ]
+            lib.EVP_DecryptUpdate.restype = ctypes.c_int
+            lib.EVP_DecryptUpdate.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_char_p,
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.c_char_p,
+                ctypes.c_int,
+            ]
+            lib.EVP_DecryptFinal_ex.restype = ctypes.c_int
+            lib.EVP_DecryptFinal_ex.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_char_p,
+                ctypes.POINTER(ctypes.c_int),
+            ]
+            return lib
+        except OSError:
+            continue
+    return None
+
+
+def _aes128_cbc_openssl_cli(
+    payload: bytes,
+    key: bytes,
+    iv: bytes,
+    *,
+    encrypt: bool,
+    openssl_bin: str,
+) -> bytes:
+    flag = "-e" if encrypt else "-d"
+    res = subprocess.run(
+        [
+            openssl_bin,
+            "enc",
+            flag,
+            "-aes-128-cbc",
+            "-K",
+            key.hex(),
+            "-iv",
+            iv.hex(),
+            "-nosalt",
+        ],
+        input=payload,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        timeout=5.0,
+    )
+    if res.returncode != 0:
+        err_msg = res.stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(f"OpenSSL AES-128-CBC operation failed: {err_msg}")
+    return res.stdout
+
+
+def _aes128_cbc_libcrypto(
+    payload: bytes,
+    key: bytes,
+    iv: bytes,
+    *,
+    encrypt: bool,
+) -> bytes:
+    lib = _load_libcrypto()
+    if lib is None:
+        raise RuntimeError("Neither `openssl` CLI nor OpenSSL `libcrypto` is available")
+
+    ctx = lib.EVP_CIPHER_CTX_new()
+    if not ctx:
+        raise RuntimeError("EVP_CIPHER_CTX_new failed")
+    try:
+        out_buf = ctypes.create_string_buffer(len(payload) + 32)
+        out_len = ctypes.c_int(0)
+        final_buf = ctypes.create_string_buffer(32)
+        final_len = ctypes.c_int(0)
+
+        if encrypt:
+            if lib.EVP_EncryptInit_ex(ctx, lib.EVP_aes_128_cbc(), None, key, iv) != 1:
+                raise ValueError("EVP_EncryptInit_ex failed")
+            if lib.EVP_EncryptUpdate(ctx, out_buf, ctypes.byref(out_len), payload, len(payload)) != 1:
+                raise ValueError("EVP_EncryptUpdate failed")
+            if lib.EVP_EncryptFinal_ex(ctx, final_buf, ctypes.byref(final_len)) != 1:
+                raise ValueError("EVP_EncryptFinal_ex failed")
+        else:
+            if lib.EVP_DecryptInit_ex(ctx, lib.EVP_aes_128_cbc(), None, key, iv) != 1:
+                raise ValueError("EVP_DecryptInit_ex failed")
+            if lib.EVP_DecryptUpdate(ctx, out_buf, ctypes.byref(out_len), payload, len(payload)) != 1:
+                raise ValueError("EVP_DecryptUpdate failed")
+            if lib.EVP_DecryptFinal_ex(ctx, final_buf, ctypes.byref(final_len)) != 1:
+                raise ValueError("AES-128-CBC decryption or PKCS#7 padding verification failed")
+
+        return out_buf.raw[: out_len.value] + final_buf.raw[: final_len.value]
+    finally:
+        lib.EVP_CIPHER_CTX_free(ctx)
+
+
+def _aes128_cbc_crypt(
+    payload: bytes,
+    key: bytes,
+    iv: bytes,
+    *,
+    encrypt: bool,
+    openssl_bin: str | None = None,
+) -> bytes:
+    if len(key) != 16:
+        raise ValueError("AES-128 key must be 16 bytes")
+    if len(iv) != 16:
+        raise ValueError("AES-128-CBC IV must be 16 bytes")
+
+    resolved_bin = openssl_bin or shutil.which("openssl")
+    if resolved_bin:
+        return _aes128_cbc_openssl_cli(
+            payload,
+            key,
+            iv,
+            encrypt=encrypt,
+            openssl_bin=resolved_bin,
+        )
+    return _aes128_cbc_libcrypto(payload, key, iv, encrypt=encrypt)
+
+
+def derive_chromium_aes_key(safe_storage_secret: bytes, *, version_prefix: bytes = b"v11") -> bytes:
+    """Derive Chromium Linux os_crypt 16-byte AES-128 key via PBKDF2-HMAC-SHA1."""
+    if version_prefix == b"v10":
+        secret = CHROMIUM_FALLBACK_KEY
+    elif version_prefix == b"v11":
+        secret = safe_storage_secret if safe_storage_secret else CHROMIUM_FALLBACK_KEY
+    else:
+        raise ValueError(f"Unsupported Chromium ciphertext prefix: {version_prefix!r}")
+    return hashlib.pbkdf2_hmac("sha1", secret, CHROMIUM_PBKDF2_SALT, 1, dklen=16)
+
+
+def encrypt_chromium_v11(
+    plaintext: str,
+    safe_storage_secret: bytes,
+    db_meta_version: int = 43,
+    *,
+    domain: str = "hp.com",
+    version_prefix: bytes = b"v11",
+    openssl_bin: str | None = None,
+) -> bytes:
+    """Encrypt a password using Chromium Linux v11/v10 format (including meta.version >= 24 SHA256 prefix)."""
+    if version_prefix not in (b"v10", b"v11"):
+        raise ValueError(f"Unsupported version_prefix: {version_prefix!r}")
+    aes_key = derive_chromium_aes_key(safe_storage_secret, version_prefix=version_prefix)
+    raw = plaintext.encode("utf-8")
+    if db_meta_version >= CHROMIUM_DOMAIN_HASH_MIN_META_VERSION:
+        domain_digest = hashlib.sha256(domain.encode("utf-8")).digest()
+        raw = domain_digest + raw
+    encrypted = _aes128_cbc_crypt(
+        raw,
+        aes_key,
+        CHROMIUM_AES_IV,
+        encrypt=True,
+        openssl_bin=openssl_bin,
+    )
+    return version_prefix + encrypted
+
+
+def decrypt_chromium_v11(
+    ciphertext: bytes,
+    safe_storage_secret: bytes,
+    db_meta_version: int = 43,
+    *,
+    openssl_bin: str | None = None,
+) -> str:
+    """Decrypt a Chromium Linux v11/v10 password blob, stripping the 32-byte SHA256 domain prefix when meta.version >= 24."""
+    if not ciphertext:
+        return ""
+    prefix = ciphertext[:3]
+    if prefix not in (b"v10", b"v11"):
+        raise ValueError(f"Unsupported Chromium ciphertext prefix: {prefix!r}")
+    body = ciphertext[3:]
+    if not body or len(body) % 16 != 0:
+        raise ValueError("Invalid Chromium AES-128-CBC ciphertext block length")
+
+    aes_key = derive_chromium_aes_key(safe_storage_secret, version_prefix=prefix)
+    plaintext_bytes = _aes128_cbc_crypt(
+        body,
+        aes_key,
+        CHROMIUM_AES_IV,
+        encrypt=False,
+        openssl_bin=openssl_bin,
+    )
+    if (
+        db_meta_version >= CHROMIUM_DOMAIN_HASH_MIN_META_VERSION
+        and len(plaintext_bytes) >= CHROMIUM_DOMAIN_HASH_LEN
+    ):
+        plaintext_bytes = plaintext_bytes[CHROMIUM_DOMAIN_HASH_LEN:]
+    return plaintext_bytes.decode("utf-8")
+
+
+def _get_chrome_safe_storage_secret(
+    cmd_runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
+) -> bytes:
+    """Retrieve Chrome's libsecret os_crypt password from ksecretd/org.freedesktop.secrets."""
+    runner = cmd_runner if cmd_runner is not None else _default_cmd_runner
+
+    # 1. Chrome 157+ libsecret schema v2 lookup (non-tty PIPE returns exact raw bytes)
+    res_v2 = runner(
+        [
+            "secret-tool",
+            "lookup",
+            "application",
+            "chrome",
+            "xdg:schema",
+            "chrome_libsecret_os_crypt_password_v2",
+        ]
+    )
+    if res_v2.returncode == 0 and res_v2.stdout:
+        return res_v2.stdout
+
+    # 2. Legacy Chrome Keys / Chrome Safe Storage attribute schema
+    res_v1 = runner(
+        [
+            "secret-tool",
+            "lookup",
+            "server",
+            "Chrome Keys",
+            "user",
+            "Chrome Safe Storage",
+        ]
+    )
+    if res_v1.returncode == 0 and res_v1.stdout:
+        return res_v1.stdout
+
+    # 3. Standard Chromium Linux fallback secret
+    return CHROMIUM_FALLBACK_KEY
+
+
+def _extract_host(url_or_realm: str) -> str | None:
+    raw = (url_or_realm or "").strip()
+    if not raw:
+        return None
+    if "://" in raw:
+        parsed = urllib.parse.urlsplit(raw)
+        host = parsed.hostname
+    else:
+        host = raw.split("/")[0].split(":")[0]
+    if not host:
+        return None
+    return host.lower().rstrip(".")
+
+
+def _domain_match_rank(candidate_host: str, target_domain: str) -> int | None:
+    """Return 0 for exact match, 1 if candidate is subdomain of target, 2 if target is subdomain of candidate, or None."""
+    if candidate_host == target_domain:
+        return 0
+    if candidate_host.endswith("." + target_domain):
+        return 1
+    if target_domain.endswith("." + candidate_host):
+        return 2
+    return None
+
+
+def _copy_sqlite_to_temp_0600(db_path: Path) -> tuple[Path, list[Path]]:
+    """Copy a live Chrome SQLite database (plus optional -wal/-shm) to a private 0600 temp file."""
+    fd, tmp_str = tempfile.mkstemp(prefix=".hpos-chrome-login-", suffix=".sqlite")
+    os.close(fd)
+    tmp_db = Path(tmp_str)
+    cleanup_paths = [tmp_db]
+    os.chmod(tmp_db, 0o600)
+    shutil.copyfile(db_path, tmp_db)
+    os.chmod(tmp_db, 0o600)
+
+    for suffix in ("-wal", "-shm"):
+        sidecar = Path(str(db_path) + suffix)
+        if sidecar.is_file():
+            tmp_sidecar = Path(str(tmp_db) + suffix)
+            cleanup_paths.append(tmp_sidecar)
+            shutil.copyfile(sidecar, tmp_sidecar)
+            os.chmod(tmp_sidecar, 0o600)
+
+    return tmp_db, cleanup_paths
+
+
+class VaultChain:
+    """Two-tier credential vault (primary: chrome-ksecretd, fallback: pass) issuing opaque cred:// handles."""
+
+    def __init__(
+        self,
+        *,
+        chrome_config_dir: Path | None = None,
+        pass_dir: Path | None = None,
+        config_dir: Path | None = None,
+        audit_path: Path | None = None,
+        system_flag: Path = DEFAULT_SYSTEM_FLAG,
+        cmdline_path: Path = DEFAULT_CMDLINE_PATH,
+        cmd_runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
+        openssl_bin: str | None = None,
+    ) -> None:
+        self.chrome_config_dir = (
+            Path(chrome_config_dir).expanduser()
+            if chrome_config_dir is not None
+            else default_chrome_config_dir()
+        )
+        self.pass_dir = (
+            Path(pass_dir).expanduser() if pass_dir is not None else default_pass_dir()
+        )
+        self.config_dir = (
+            Path(config_dir).expanduser() if config_dir is not None else default_config_dir()
+        )
+        self.audit_path = Path(audit_path).expanduser() if audit_path is not None else default_audit_path()
+        self.system_flag = Path(system_flag)
+        self.cmdline_path = Path(cmdline_path)
+        self.cmd_runner = cmd_runner if cmd_runner is not None else _default_cmd_runner
+        self.openssl_bin = openssl_bin
+        self._handle_registry: dict[str, dict[str, Any]] = {}
+
+    def _iter_chrome_login_dbs(self) -> list[Path]:
+        if not self.chrome_config_dir.is_dir():
+            return []
+        profile_dirs: list[Path] = []
+        default_dir = self.chrome_config_dir / "Default"
+        if default_dir.is_dir():
+            profile_dirs.append(default_dir)
+        for p in sorted(self.chrome_config_dir.glob("Profile *")):
+            if p.is_dir():
+                profile_dirs.append(p)
+
+        dbs: list[Path] = []
+        for prof in profile_dirs:
+            for db_name in ("Login Data", "Login Data For Account"):
+                candidate = prof / db_name
+                if candidate.is_file():
+                    dbs.append(candidate)
+        return dbs
+
+    @staticmethod
+    def _make_opaque_id(*parts: str) -> str:
+        digest = hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
+        return digest[:16]
+
+    def _scan_chrome_candidates(
+        self,
+        req_domain: str,
+        username: str | None = None,
+    ) -> list[dict[str, Any]]:
+        matches: list[tuple[tuple[int, int, int], dict[str, Any]]] = []
+        for db_index, db_path in enumerate(self._iter_chrome_login_dbs()):
+            tmp_db: Path | None = None
+            cleanup_paths: list[Path] = []
+            conn: sqlite3.Connection | None = None
+            try:
+                tmp_db, cleanup_paths = _copy_sqlite_to_temp_0600(db_path)
+                conn = sqlite3.connect(str(tmp_db))
+                cur = conn.cursor()
+
+                meta_version = 43
+                try:
+                    cur.execute("SELECT value FROM meta WHERE key = 'version'")
+                    meta_row = cur.fetchone()
+                    if meta_row is not None:
+                        meta_version = int(meta_row[0])
+                except (sqlite3.Error, ValueError, TypeError):
+                    meta_version = 43
+
+                cur.execute("PRAGMA table_info(logins)")
+                cols = {str(r[1]) for r in cur.fetchall()}
+                if not {"origin_url", "username_value", "password_value"}.issubset(cols):
+                    continue
+
+                signon_expr = "signon_realm" if "signon_realm" in cols else "''"
+                blacklist_expr = "COALESCE(blacklisted_by_user, 0)" if "blacklisted_by_user" in cols else "0"
+                last_used_expr = "COALESCE(date_last_used, 0)" if "date_last_used" in cols else "0"
+
+                cur.execute(
+                    f"""
+                    SELECT rowid, origin_url, {signon_expr}, username_value, length(password_value), {last_used_expr}
+                    FROM logins
+                    WHERE password_value IS NOT NULL
+                      AND length(password_value) > 0
+                      AND {blacklist_expr} = 0
+                    """
+                )
+                for rowid, origin_url, signon_realm, row_user, _pw_len, date_last_used in cur.fetchall():
+                    host = _extract_host(str(origin_url or "")) or _extract_host(str(signon_realm or ""))
+                    if not host:
+                        continue
+                    rank = _domain_match_rank(host, req_domain)
+                    if rank is None:
+                        continue
+
+                    row_username = str(row_user or "")
+                    user_rank = 0
+                    if username is not None:
+                        if row_username == username:
+                            user_rank = 0
+                        elif row_username.lower() == username.lower():
+                            user_rank = 1
+                        else:
+                            continue
+
+                    rel_db = db_path.relative_to(self.chrome_config_dir).as_posix()
+                    opaque_id = self._make_opaque_id(
+                        "chrome-sqlite",
+                        rel_db,
+                        str(origin_url or ""),
+                        str(signon_realm or ""),
+                        row_username,
+                    )
+                    handle = f"cred://hpos/chrome-ksecretd/{host}/{opaque_id}"
+                    rec = {
+                        "handle": handle,
+                        "opaqueId": opaque_id,
+                        "source": "chrome-ksecretd",
+                        "backend": "chrome-sqlite",
+                        "domain": host,
+                        "username": row_username,
+                        "dbPath": str(db_path),
+                        "rowid": int(rowid),
+                        "originUrl": str(origin_url or ""),
+                        "signonRealm": str(signon_realm or ""),
+                        "metaVersion": meta_version,
+                    }
+                    sort_key = (user_rank, rank, db_index, -int(date_last_used or 0))
+                    matches.append((sort_key, rec))
+            except (sqlite3.Error, OSError):
+                continue
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                for p in cleanup_paths:
+                    try:
+                        p.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+        matches.sort(key=lambda item: item[0])
+        return [item[1] for item in matches]
+
+    def _scan_generic_secret_service(
+        self,
+        req_domain: str,
+        username: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Check generic org.freedesktop.secrets items via `secret-tool search` without exposing secrets."""
+        results: list[dict[str, Any]] = []
+        for attr_key in ("domain", "server"):
+            cmd = ["secret-tool", "search", "--all", attr_key, req_domain]
+            if username:
+                cmd.extend(["username", username])
+            res = self.cmd_runner(cmd)
+            if res.returncode != 0:
+                continue
+            # secret-tool search writes item blocks to stderr/stdout depending on libsecret version
+            combined = (
+                res.stdout.decode("utf-8", errors="replace")
+                + "\n"
+                + res.stderr.decode("utf-8", errors="replace")
+            )
+            if f"attribute.{attr_key}" not in combined and "[/" not in combined:
+                continue
+
+            found_user = username or ""
+            for line in combined.splitlines():
+                stripped = line.strip()
+                if stripped.startswith("attribute.username =") or stripped.startswith("attribute.user ="):
+                    found_user = stripped.split("=", 1)[1].strip()
+                    break
+
+            if username is not None and found_user and found_user.lower() != username.lower():
+                continue
+
+            opaque_id = self._make_opaque_id("secret-service", attr_key, req_domain, found_user)
+            handle = f"cred://hpos/chrome-ksecretd/{req_domain}/{opaque_id}"
+            results.append(
+                {
+                    "handle": handle,
+                    "opaqueId": opaque_id,
+                    "source": "chrome-ksecretd",
+                    "backend": "secret-service",
+                    "attrKey": attr_key,
+                    "domain": req_domain,
+                    "username": found_user,
+                }
+            )
+            break
+        return results
+
+    def _scan_pass_candidates(
+        self,
+        req_domain: str,
+        username: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Scan ~/.password-store for matching .gpg files without spawning gpg/pass."""
+        if not self.pass_dir.is_dir():
+            return []
+
+        matches: list[tuple[tuple[int, int, str], dict[str, Any]]] = []
+        for gpg_file in sorted(self.pass_dir.rglob("*.gpg")):
+            if not gpg_file.is_file():
+                continue
+            rel_no_ext = gpg_file.relative_to(self.pass_dir).with_suffix("").as_posix()
+            segments = [seg for seg in rel_no_ext.split("/") if seg]
+            if not segments:
+                continue
+
+            matched_seg: str | None = None
+            matched_idx = -1
+            best_rank: int | None = None
+            for idx, seg in enumerate(segments):
+                seg_lower = seg.lower().rstrip(".")
+                rank = _domain_match_rank(seg_lower, req_domain)
+                if rank is not None and (best_rank is None or rank < best_rank):
+                    best_rank = rank
+                    matched_seg = seg_lower
+                    matched_idx = idx
+
+            if matched_seg is None or best_rank is None:
+                continue
+
+            # Infer username when stored as <domain>/<username>.gpg or <prefix>/<domain>/<username>.gpg
+            inferred_user = ""
+            if matched_idx < len(segments) - 1:
+                inferred_user = segments[-1]
+
+            user_rank = 0
+            if username is not None:
+                if inferred_user == username:
+                    user_rank = 0
+                elif inferred_user.lower() == username.lower():
+                    user_rank = 1
+                elif inferred_user == "":
+                    # Single <domain>.gpg entry may store username inside encrypted body
+                    user_rank = 2
+                else:
+                    continue
+
+            opaque_id = self._make_opaque_id("pass", rel_no_ext)
+            handle = f"cred://hpos/pass/{matched_seg}/{opaque_id}"
+            rec = {
+                "handle": handle,
+                "opaqueId": opaque_id,
+                "source": "pass",
+                "backend": "pass",
+                "domain": matched_seg,
+                "username": inferred_user,
+                "passEntry": rel_no_ext,
+            }
+            matches.append(((user_rank, best_rank, rel_no_ext), rec))
+
+        matches.sort(key=lambda item: item[0])
+        return [item[1] for item in matches]
+
+    def lookup(self, domain: str, username: str | None = None) -> dict[str, Any]:
+        """Look up an opaque cred:// handle for `domain` without decrypting or returning secret bytes."""
+        norm_domain, had_wildcard = normalize_domain(domain)
+        if had_wildcard:
+            raise ValueError("Wildcard domains are not permitted in credential lookup")
+
+        # 1. Primary: Chrome Login Data SQLite + ksecretd
+        candidates = self._scan_chrome_candidates(norm_domain, username=username)
+
+        # 2. Primary fallback within Secret Service: generic secret-tool attributes
+        if not candidates:
+            candidates = self._scan_generic_secret_service(norm_domain, username=username)
+
+        # 3. Secondary fallback: ~/.password-store (`pass`)
+        if not candidates:
+            candidates = self._scan_pass_candidates(norm_domain, username=username)
+
+        if not candidates:
+            return {
+                "ok": True,
+                "found": False,
+                "handle": None,
+                "source": None,
+                "domain": norm_domain,
+                "username": username,
+                "secretExposedToLlm": False,
+            }
+
+        chosen = candidates[0]
+        self._handle_registry[chosen["handle"]] = chosen
+        return {
+            "ok": True,
+            "found": True,
+            "handle": chosen["handle"],
+            "source": chosen["source"],
+            "domain": chosen["domain"],
+            "username": chosen["username"],
+            "secretExposedToLlm": False,
+        }
+
+    @staticmethod
+    def _parse_cred_handle(handle: str) -> tuple[str, str, str]:
+        if not isinstance(handle, str) or not handle.startswith("cred://hpos/"):
+            raise ValueError(f"Invalid HP-OS cred:// handle: {handle!r}")
+        remainder = handle[len("cred://hpos/") :]
+        parts = remainder.split("/")
+        if len(parts) != 3 or not all(parts):
+            raise ValueError(f"Malformed HP-OS cred:// handle: {handle!r}")
+        source, domain_part, opaque_id = parts
+        if source not in ("chrome-ksecretd", "pass"):
+            raise ValueError(f"Unsupported cred:// source {source!r}")
+        norm_domain, had_wildcard = normalize_domain(domain_part)
+        if had_wildcard:
+            raise ValueError("Wildcard domain forbidden in cred:// handle")
+        return source, norm_domain, opaque_id
+
+    @staticmethod
+    def _verify_https_origin_matches_domain(verified_https_origin: str, handle_domain: str) -> str:
+        if not isinstance(verified_https_origin, str) or not verified_https_origin.strip():
+            raise PermissionError("Verified HTTPS origin is required")
+        parsed = urllib.parse.urlsplit(verified_https_origin.strip())
+        if parsed.scheme.lower() != "https":
+            raise PermissionError(
+                f"Credential injection requires https:// origin; got {verified_https_origin!r}"
+            )
+        if parsed.username or parsed.password:
+            raise PermissionError("Origins containing embedded userinfo are prohibited")
+        if not parsed.hostname:
+            raise PermissionError(f"Missing hostname in origin {verified_https_origin!r}")
+
+        origin_host = parsed.hostname.lower().rstrip(".")
+        if origin_host != handle_domain and not origin_host.endswith("." + handle_domain):
+            raise PermissionError(
+                f"Origin host {origin_host!r} is not equal to or a subdomain of handle domain {handle_domain!r}"
+            )
+        return origin_host
+
+    def _decrypt_chrome_sqlite_record(self, rec: dict[str, Any]) -> tuple[str, str]:
+        db_path = Path(rec["dbPath"])
+        if not db_path.is_file():
+            raise KeyError(f"Chrome Login Data file disappeared: {db_path}")
+
+        tmp_db, cleanup_paths = _copy_sqlite_to_temp_0600(db_path)
+        conn: sqlite3.Connection | None = None
+        ciphertext: bytes | None = None
+        row_username = rec.get("username", "")
+        meta_version = int(rec.get("metaVersion", 43))
+        try:
+            conn = sqlite3.connect(str(tmp_db))
+            cur = conn.cursor()
+            try:
+                cur.execute("SELECT value FROM meta WHERE key = 'version'")
+                m_row = cur.fetchone()
+                if m_row is not None:
+                    meta_version = int(m_row[0])
+            except (sqlite3.Error, ValueError, TypeError):
+                pass
+
+            cur.execute(
+                "SELECT username_value, password_value FROM logins WHERE origin_url = ? AND username_value = ?",
+                (rec["originUrl"], rec["username"]),
+            )
+            row = cur.fetchone()
+            if row is None:
+                cur.execute(
+                    "SELECT username_value, password_value FROM logins WHERE rowid = ?",
+                    (int(rec["rowid"]),),
+                )
+                row = cur.fetchone()
+            if row is None or row[1] is None:
+                raise KeyError(f"Matching Chrome credential row no longer present for {rec['domain']!r}")
+            row_username = str(row[0] or "")
+            raw_blob = row[1]
+            ciphertext = bytes(raw_blob) if isinstance(raw_blob, (bytes, bytearray, memoryview)) else str(raw_blob).encode("utf-8")
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+            for p in cleanup_paths:
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+        safe_secret = _get_chrome_safe_storage_secret(cmd_runner=self.cmd_runner)
+        secret_str = decrypt_chromium_v11(
+            ciphertext,
+            safe_secret,
+            meta_version,
+            openssl_bin=self.openssl_bin,
+        )
+        return row_username, secret_str
+
+    def _decrypt_secret_service_record(self, rec: dict[str, Any]) -> tuple[str, str]:
+        attr_key = rec.get("attrKey", "domain")
+        cmd = ["secret-tool", "lookup", attr_key, rec["domain"]]
+        if rec.get("username"):
+            cmd.extend(["username", rec["username"]])
+        res = self.cmd_runner(cmd)
+        if res.returncode != 0 or not res.stdout:
+            raise KeyError(f"Failed to retrieve Secret Service item for {rec['domain']!r}")
+        return rec.get("username", ""), res.stdout.decode("utf-8")
+
+    def _decrypt_pass_record(self, rec: dict[str, Any]) -> tuple[str, str]:
+        entry = rec["passEntry"]
+        env = {**os.environ, "PASSWORD_STORE_DIR": str(self.pass_dir)}
+        res = self.cmd_runner(["pass", "show", entry], env=env)
+        if res.returncode != 0:
+            err = res.stderr.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"`pass show {entry}` failed: {err}")
+
+        text = res.stdout.decode("utf-8")
+        lines = text.splitlines()
+        if not lines:
+            raise ValueError(f"Empty `pass` entry {entry!r}")
+        secret_str = lines[0]
+        resolved_user = rec.get("username", "")
+        for meta_line in lines[1:]:
+            lower = meta_line.strip().lower()
+            for prefix in ("username:", "user:", "login:"):
+                if lower.startswith(prefix):
+                    resolved_user = meta_line.strip()[len(prefix) :].strip()
+                    break
+            if resolved_user and resolved_user != rec.get("username", ""):
+                break
+        return resolved_user, secret_str
+
+    def _resolve_locator(self, handle: str, source: str, handle_domain: str) -> dict[str, Any]:
+        if handle in self._handle_registry:
+            return self._handle_registry[handle]
+
+        if source == "chrome-ksecretd":
+            candidates = self._scan_chrome_candidates(handle_domain)
+            if not candidates:
+                candidates = self._scan_generic_secret_service(handle_domain)
+        else:
+            candidates = self._scan_pass_candidates(handle_domain)
+
+        for item in candidates:
+            if item["handle"] == handle:
+                self._handle_registry[handle] = item
+                return item
+        raise KeyError(f"Unknown or expired credential handle: {handle!r}")
+
+    def resolve_secret_for_verified_origin(
+        self,
+        handle: str,
+        verified_https_origin: str,
+    ) -> dict[str, Any]:
+        """Resolve an opaque cred:// handle strictly for a verified HTTPS origin (Thin-Kernel in-process only)."""
+        escape_state = is_escaped(
+            config_dir=self.config_dir,
+            system_flag=self.system_flag,
+            cmdline_path=self.cmdline_path,
+        )
+        if escape_state["escaped"]:
+            raise PermissionError("HP-OS Auth escape valve is active; credential resolution is blocked")
+
+        source, handle_domain, _opaque_id = self._parse_cred_handle(handle)
+        self._verify_https_origin_matches_domain(verified_https_origin, handle_domain)
+
+        rec = self._resolve_locator(handle, source, handle_domain)
+        backend = rec.get("backend")
+        if backend == "chrome-sqlite":
+            username, secret_str = self._decrypt_chrome_sqlite_record(rec)
+        elif backend == "secret-service":
+            username, secret_str = self._decrypt_secret_service_record(rec)
+        elif backend == "pass":
+            username, secret_str = self._decrypt_pass_record(rec)
+        else:
+            raise ValueError(f"Unsupported credential backend: {backend!r}")
+
+        append_audit_event(
+            "cred_handle_injected",
+            {
+                "source": source,
+                "domain": handle_domain,
+                "origin": verified_https_origin,
+                "username": username,
+            },
+            audit_path=self.audit_path,
+        )
+        return {
+            "ok": True,
+            "username": username,
+            "secret": secret_str,
+            "source": source,
+            "domain": handle_domain,
+        }
+
+    def _check_ksecretd_unlocked(self) -> bool:
+        res = self.cmd_runner(
+            [
+                "busctl",
+                "--user",
+                "get-property",
+                "org.freedesktop.secrets",
+                "/org/freedesktop/secrets/aliases/default",
+                "org.freedesktop.Secret.Collection",
+                "Locked",
+            ]
+        )
+        if res.returncode != 0:
+            return False
+        tokens = res.stdout.decode("utf-8", errors="replace").strip().split()
+        # `busctl get-property ... Locked` outputs `b false` when unlocked, `b true` when locked
+        return len(tokens) >= 2 and tokens[0] == "b" and tokens[1].lower() == "false"
+
+    def _count_chrome_logins(self) -> int:
+        total = 0
+        for db_path in self._iter_chrome_login_dbs():
+            cleanup_paths: list[Path] = []
+            conn: sqlite3.Connection | None = None
+            try:
+                tmp_db, cleanup_paths = _copy_sqlite_to_temp_0600(db_path)
+                conn = sqlite3.connect(str(tmp_db))
+                cur = conn.cursor()
+                cur.execute("PRAGMA table_info(logins)")
+                cols = {str(r[1]) for r in cur.fetchall()}
+                if "password_value" not in cols:
+                    continue
+                blacklist_clause = (
+                    "AND COALESCE(blacklisted_by_user, 0) = 0"
+                    if "blacklisted_by_user" in cols
+                    else ""
+                )
+                cur.execute(
+                    f"""
+                    SELECT COUNT(*)
+                    FROM logins
+                    WHERE password_value IS NOT NULL
+                      AND length(password_value) > 0
+                      {blacklist_clause}
+                    """
+                )
+                row = cur.fetchone()
+                if row is not None:
+                    total += int(row[0])
+            except (sqlite3.Error, OSError):
+                continue
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                for p in cleanup_paths:
+                    try:
+                        p.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        return total
+
+    def _count_pass_entries(self) -> int:
+        if not self.pass_dir.is_dir():
+            return 0
+        return sum(1 for p in self.pass_dir.rglob("*.gpg") if p.is_file())
+
+    def status(self) -> dict[str, Any]:
+        """Return VaultChain health and non-decrypted entry counts."""
+        escape_state = is_escaped(
+            config_dir=self.config_dir,
+            system_flag=self.system_flag,
+            cmdline_path=self.cmdline_path,
+        )
+        unlocked = self._check_ksecretd_unlocked()
+        chrome_logins = self._count_chrome_logins()
+        pass_entries = self._count_pass_entries()
+        return {
+            "primary": "chrome-ksecretd",
+            "fallback": "pass",
+            "ksecretdUnlocked": unlocked,
+            "chromeLoginCount": chrome_logins,
+            "chromeCount": chrome_logins,
+            "passEntryCount": pass_entries,
+            "passCount": pass_entries,
+            "chromeAvailable": self.chrome_config_dir.is_dir(),
+            "passAvailable": self.pass_dir.is_dir(),
+            "escaped": escape_state["escaped"],
+        }

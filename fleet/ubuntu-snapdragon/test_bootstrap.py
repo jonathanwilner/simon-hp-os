@@ -41,6 +41,14 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn('--source-revision', result.stdout)
 
+    def test_install_system_invokes_hpos_auth_ubuntu_installer(self):
+        subprocess.run(['bash', '-n', str(HERE / 'install-system.sh')], check=True)
+        script_text = (HERE / 'install-system.sh').read_text()
+        self.assertIn('hp-os-auth/install-ubuntu-system.sh', script_text)
+        auth_installer = HERE.parent / 'hp-os-auth/install-ubuntu-system.sh'
+        self.assertTrue(auth_installer.is_file())
+        subprocess.run(['bash', '-n', str(auth_installer)], check=True)
+
 
 if __name__ == '__main__':
     unittest.main()

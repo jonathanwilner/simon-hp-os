@@ -190,6 +190,14 @@ if [[ -f /etc/hp-os-aware-print-interface ]]; then
     printf 'Refresh Wi-Fi Aware setup: sudo hp-os-aware-install-system --refresh %s\n' "$(cat /etc/hp-os-aware-print-interface)"
   fi
 fi
+# Ensure non-PAM Passless UHID and TPM 2.0 Owner device rules and groups are current.
+if [[ -x "$HOME/.nix-profile/bin/hp-os-auth-install-ubuntu-system" ]]; then
+  if /usr/bin/sudo -n true 2>/dev/null; then
+    /usr/bin/sudo "$HOME/.nix-profile/bin/hp-os-auth-install-ubuntu-system" "$USER"
+  else
+    printf 'Refresh Passkeys & TPM Vault rules: sudo hp-os-auth-install-ubuntu-system %s\n' "$USER"
+  fi
+fi
 ln -sfn "$run_dir" "$state/current"
 printf 'Simon desktop updated to %s\nGeneration: %s\n' "$revision" "$candidate"
 printf 'Remote services: open Set Up Remote Access once to enable Sunshine and SSH. Tailscale stays unenrolled.\n'

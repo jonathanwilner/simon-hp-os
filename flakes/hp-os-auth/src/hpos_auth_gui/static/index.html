@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="hpos-csrf" content="">
+  <title>HP-OS · GMT-OS Passkeys &amp; Vault Control Center</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="hpos-shell" id="hpos-shell">
+    <!-- Top Bar: Wayland Optical Chrome Strip -->
+    <header class="wayland-topbar specular-card" aria-label="Control Center Status Bar">
+      <div class="topbar-brand">
+        <span class="wl-pill wl-pill-focus" title="Active Wayland Tiling Surface">
+          <span class="wl-dot" aria-hidden="true"></span>
+          <span class="font-mono">wl://hpos-auth-center · seat0</span>
+        </span>
+        <h1 class="topbar-title font-gold">◆ HP-OS · GMT-OS PASSKEYS &amp; VAULT CONTROL CENTER</h1>
+        <span class="host-badge font-mono" id="host-badge">HOST · local</span>
+      </div>
+
+      <div class="topbar-capsules" role="status" aria-live="polite">
+        <span class="status-capsule tone-green" id="cap-allowlist">
+          <span class="cap-indicator" aria-hidden="true"></span>
+          <span id="cap-allowlist-text">PASSKEY ALLOWLIST: ACTIVE</span>
+        </span>
+        <span class="status-capsule tone-ice" id="cap-tpm">
+          <span class="cap-indicator" aria-hidden="true"></span>
+          <span id="cap-tpm-text">TPM 2.0 OWNER · NO PCR 7</span>
+        </span>
+        <span class="status-capsule tone-gold" id="cap-vault">
+          <span class="cap-indicator" aria-hidden="true"></span>
+          <span id="cap-vault-text">PRIMARY: CHROME/KSECRETD → PASS</span>
+        </span>
+        <span class="status-capsule tone-green" id="cap-escape">
+          <span class="cap-indicator" aria-hidden="true"></span>
+          <span id="cap-escape-text">ESCAPE VALVE: ARMED</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- Main 2-Column Niri Wayland Tiling Workspace -->
+    <main class="workspace-grid">
+      <!-- Left/Main Column: Unattended Passkey Allowlist Manager -->
+      <section class="wayland-surface allowlist-panel specular-card" aria-labelledby="allowlist-heading">
+        <div class="surface-header">
+          <div class="surface-header-left">
+            <span class="wl-pill font-mono">wl://surf-allowlist · seat0</span>
+            <h2 class="surface-title font-gold" id="allowlist-heading">UNATTENDED PASSKEY ALLOWLIST MANAGER</h2>
+            <span class="rule-counter font-mono" id="allowlist-summary-badge">12 / 12 ACTIVE</span>
+          </div>
+          <div class="surface-header-right">
+            <button type="button" class="btn btn-subtle btn-xs" id="reset-defaults-btn" title="Restore default HP, Microsoft, and Google allowlist rules while preserving custom domains">
+              RESTORE DEFAULTS
+            </button>
+            <label class="master-switch-wrap" for="global-unattended-toggle">
+              <span class="master-switch-label">Unattended Passkey Sign-In</span>
+              <input type="checkbox" id="global-unattended-toggle" class="sr-only" checked>
+              <span class="gmt-switch" aria-hidden="true"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Quick Add Domain + Dry-Run RP Tester Controls -->
+        <div class="allowlist-controls-grid">
+          <!-- Quick Add Domain Bar -->
+          <form class="recessed-well control-form" id="add-domain-form" autocomplete="off">
+            <div class="well-label-row">
+              <span class="well-title">QUICK ADD RELYING PARTY DOMAIN</span>
+              <span class="well-hint font-mono">0 ms atomic passless reload</span>
+            </div>
+            <div class="quick-add-row">
+              <input
+                type="text"
+                id="add-domain-input"
+                class="gmt-input font-mono"
+                placeholder="Domain e.g. workday.com"
+                aria-label="Domain to add to passkey allowlist"
+                required
+              >
+              <select id="add-group-select" class="gmt-select" aria-label="Domain group">
+                <option value="Custom" selected>Custom</option>
+                <option value="HP">HP</option>
+                <option value="Microsoft">Microsoft</option>
+                <option value="Google">Google</option>
+              </select>
+              <label class="checkbox-pill" for="add-subdomains-check">
+                <input type="checkbox" id="add-subdomains-check" checked>
+                <span class="font-mono">Include *.subdomains</span>
+              </label>
+              <button type="submit" class="btn btn-gold" id="add-domain-btn">+ ADD DOMAIN</button>
+            </div>
+          </form>
+
+          <!-- Dry-Run RP Tester -->
+          <form class="recessed-well control-form" id="test-rp-form" autocomplete="off">
+            <div class="well-label-row">
+              <span class="well-title">DRY-RUN RP POLICY TESTER</span>
+              <span class="verdict-badge tone-neutral font-mono" id="test-verdict-badge">READY · ENTER RP ID</span>
+            </div>
+            <div class="tester-row">
+              <input
+                type="text"
+                id="test-rp-input"
+                class="gmt-input font-mono"
+                placeholder="Test RP ID e.g. login.ext.hp.com"
+                aria-label="Test Relying Party ID"
+              >
+              <label class="checkbox-pill" for="test-reg-check" title="Test WebAuthn MakeCredential registration instead of GetAssertion sign-in">
+                <input type="checkbox" id="test-reg-check">
+                <span class="font-mono">Registration</span>
+              </label>
+              <button type="submit" class="btn btn-ice" id="test-rp-btn">TEST RP</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Grouped Domain Cards (HP, Microsoft, Google, Custom) -->
+        <div class="domain-groups-scroll" id="domain-groups-container" aria-live="polite">
+          <!-- Populated dynamically by app.js -->
+        </div>
+      </section>
+
+      <!-- Right Column: 3 Stacked Operational Cards -->
+      <aside class="ops-stack" aria-label="Hardware Security, Vault Chain, and Escape Controls">
+        <!-- Card 1: TPM 2.0 Auto-Open for ksecretd / KWallet (No PCR 7) -->
+        <section class="wayland-surface ops-card specular-card" aria-labelledby="tpm-heading">
+          <div class="surface-header compact-header">
+            <div class="surface-header-left">
+              <span class="wl-pill font-mono">wl://surf-tpm2 · seat0</span>
+              <h2 class="surface-title font-gold" id="tpm-heading">TPM 2.0 AUTO-OPEN · KSECRETD / KWALLET</h2>
+            </div>
+            <span class="policy-tag tone-ice font-mono">NO PCR 7</span>
+          </div>
+
+          <div class="telemetry-pills font-mono">
+            <span class="telemetry-pill" id="tpm-dev-pill">/dev/tpmrm0: CHECKING</span>
+            <span class="telemetry-pill" id="tpm-ksecret-pill">ksecretd: CHECKING</span>
+            <span class="telemetry-pill" id="tpm-seal-pill">SEAL: UNSEALED</span>
+          </div>
+
+          <form class="seal-form" id="tpm-seal-form" autocomplete="off">
+            <input
+              type="password"
+              id="tpm-password-input"
+              class="gmt-input"
+              placeholder="Seal KWallet Password to TPM 2.0 (One-Time Setup)"
+              aria-label="Seal KWallet Password to TPM 2.0 (One-Time Setup)"
+              autocomplete="new-password"
+            >
+            <button type="submit" class="btn btn-gold" id="tpm-seal-btn">SEAL TO TPM</button>
+          </form>
+
+          <div class="ops-actions-row">
+            <button type="button" class="btn btn-ice btn-sm" id="tpm-unlock-btn">TEST AUTO-OPEN</button>
+            <button type="button" class="btn btn-subtle btn-sm" id="tpm-clear-btn">CLEAR SEAL</button>
+            <span class="ops-feedback font-mono" id="tpm-feedback">ESYS_TR_RH_OWNER · Kernel-safe</span>
+          </div>
+        </section>
+
+        <!-- Card 2: Password Vault Chain (1. Chrome / ksecretd -> 2. pass) -->
+        <section class="wayland-surface ops-card specular-card" aria-labelledby="vault-heading">
+          <div class="surface-header compact-header">
+            <div class="surface-header-left">
+              <span class="wl-pill font-mono">wl://surf-vault · seat0</span>
+              <h2 class="surface-title font-gold" id="vault-heading">PASSWORD VAULT CHAIN</h2>
+            </div>
+            <span class="policy-tag tone-gold font-mono">1. CHROME/KSECRETD → 2. PASS</span>
+          </div>
+
+          <div class="vault-metrics-grid">
+            <div class="recessed-well metric-well">
+              <span class="metric-label">1 · Chrome Logins (<span class="font-mono">ksecretd</span>)</span>
+              <div class="metric-value-row">
+                <strong class="metric-number font-mono" id="vault-chrome-count">0</strong>
+                <span class="metric-status font-mono" id="vault-chrome-status">PRIMARY</span>
+              </div>
+            </div>
+            <div class="recessed-well metric-well">
+              <span class="metric-label">2 · <span class="font-mono">pass</span> Entries (<span class="font-mono">gpg</span>)</span>
+              <div class="metric-value-row">
+                <strong class="metric-number font-mono" id="vault-pass-count">0</strong>
+                <span class="metric-status font-mono" id="vault-pass-status">FALLBACK</span>
+              </div>
+            </div>
+          </div>
+
+          <form class="lookup-form" id="vault-lookup-form" autocomplete="off">
+            <input
+              type="text"
+              id="vault-domain-input"
+              class="gmt-input font-mono"
+              placeholder="Test Opaque cred:// Lookup (e.g. login.microsoftonline.com)"
+              aria-label="Test Opaque cred:// Lookup domain"
+            >
+            <button type="submit" class="btn btn-ice" id="vault-lookup-btn">LOOKUP</button>
+          </form>
+
+          <div class="recessed-well lookup-result-well font-mono" id="vault-lookup-result">
+            <span class="muted-text">Opaque handle broker · 0 secret bytes exposed to user space or LLM</span>
+          </div>
+        </section>
+
+        <!-- Card 3: Emergency Escape Valve & Reboot Recovery -->
+        <section class="wayland-surface ops-card escape-card specular-card" id="escape-card" aria-labelledby="escape-heading">
+          <div class="surface-header compact-header">
+            <div class="surface-header-left">
+              <span class="wl-pill font-mono">wl://surf-escape · seat0</span>
+              <h2 class="surface-title font-gold" id="escape-heading">EMERGENCY ESCAPE VALVE &amp; REBOOT RECOVERY</h2>
+            </div>
+            <span class="policy-tag tone-green font-mono" id="escape-card-tag">ARMED</span>
+          </div>
+
+          <button type="button" class="btn btn-crimson escape-hero-btn" id="escape-toggle-btn">
+            ACTIVATE ESCAPE VALVE (DISABLE AUTO-AUTH)
+          </button>
+
+          <div class="recovery-commands">
+            <div class="recovery-row">
+              <span class="recovery-kind">SSH / TTY</span>
+              <code class="recovery-cmd font-mono" id="cmd-ssh">hp-os-auth-escape disable</code>
+              <button type="button" class="btn btn-copy font-mono" data-copy-cmd="hp-os-auth-escape disable">COPY</button>
+            </div>
+            <div class="recovery-row">
+              <span class="recovery-kind">Boot Menu</span>
+              <code class="recovery-cmd font-mono" id="cmd-boot">NixOS (SAFE AUTH ESCAPE - hpos.auth=off)</code>
+              <button type="button" class="btn btn-copy font-mono" data-copy-cmd="NixOS (SAFE AUTH ESCAPE - hpos.auth=off)">COPY</button>
+            </div>
+            <div class="recovery-row">
+              <span class="recovery-kind">Rollback</span>
+              <code class="recovery-cmd font-mono" id="cmd-rollback">sudo nixos-rebuild switch --rollback</code>
+              <button type="button" class="btn btn-copy font-mono" data-copy-cmd="sudo nixos-rebuild switch --rollback">COPY</button>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <!-- Bottom Strip: Recent Non-Secret Activity Log -->
+    <section class="wayland-surface audit-strip specular-card" aria-labelledby="audit-heading">
+      <div class="surface-header compact-header">
+        <div class="surface-header-left">
+          <span class="wl-pill font-mono">wl://surf-audit · seat0</span>
+          <h2 class="surface-title font-gold" id="audit-heading">RECENT NON-SECRET ACTIVITY LOG</h2>
+          <span class="policy-tag tone-neutral font-mono" id="audit-count-badge">0 EVENTS · 0 SECRET BYTES</span>
+        </div>
+        <div class="surface-header-right">
+          <span class="toast-banner font-mono" id="status-toast" role="status" aria-live="polite"></span>
+          <button type="button" class="btn btn-subtle btn-xs font-mono" id="refresh-state-btn">REFRESH</button>
+        </div>
+      </div>
+
+      <div class="audit-table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>TIMESTAMP (UTC)</th>
+              <th>EVENT</th>
+              <th>RELYING PARTY / TARGET</th>
+              <th>SOURCE / HIERARCHY</th>
+              <th>VERDICT / OPAQUE HANDLE</th>
+            </tr>
+          </thead>
+          <tbody id="audit-tbody" class="font-mono">
+            <tr>
+              <td colspan="5" class="audit-empty">Loading live non-secret activity log...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
