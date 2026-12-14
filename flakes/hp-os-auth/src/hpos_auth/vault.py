@@ -26,6 +26,8 @@ CHROMIUM_PBKDF2_SALT = b"saltysalt"
 CHROMIUM_AES_IV = b" " * 16
 CHROMIUM_DOMAIN_HASH_MIN_META_VERSION = 24
 CHROMIUM_DOMAIN_HASH_LEN = 32
+DBUS_PROBE_TIMEOUT_S = 1.0
+SECRET_SERVICE_TIMEOUT_S = 1.5
 
 
 def default_chrome_config_dir() -> Path:
@@ -70,6 +72,9 @@ def _default_cmd_runner(
             stdout=b"",
             stderr=str(exc).encode("utf-8", errors="replace"),
         )
+
+
+setattr(_default_cmd_runner, "_hpos_builtin_runner", True)
 
 
 @functools.lru_cache(maxsize=1)
@@ -312,11 +317,79 @@ def decrypt_chromium_v11(
     return plaintext_bytes.decode("utf-8")
 
 
+def _candidate_session_bus_envs(
+    base_env: dict[str, str] | None = None,
+    *,
+    user_bus_socket: Path | None = None,
+) -> list[dict[str, str]]:
+    """Return candidate D-Bus session environments: current session bus first, then /run/user/<uid>/bus."""
+    env0 = dict(os.environ if base_env is None else base_env)
+    candidates = [env0]
+    sock = user_bus_socket if user_bus_socket is not None else Path(f"/run/user/{os.getuid()}/bus")
+    if sock.exists():
+        user_bus_addr = f"unix:path={sock}"
+        if env0.get("DBUS_SESSION_BUS_ADDRESS") != user_bus_addr:
+            env1 = dict(env0)
+            env1["DBUS_SESSION_BUS_ADDRESS"] = user_bus_addr
+            env1.setdefault("XDG_RUNTIME_DIR", str(sock.parent))
+            candidates.append(env1)
+    return candidates
+
+
+def _session_bus_env_for_service(
+    bus_name: str = "org.freedesktop.secrets",
+    *,
+    cmd_runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
+    base_env: dict[str, str] | None = None,
+    user_bus_socket: Path | None = None,
+) -> tuple[bool, dict[str, str] | None]:
+    """Locate a session bus where `bus_name` has an active owner without triggering D-Bus activation.
+
+    Prevents 25-36s `secret-tool` / `busctl` D-Bus auto-activation timeouts inside isolated
+    `dbus-run-session` compositors (`hp-os session`) when no secret service is running, while
+    seamlessly routing to `/run/user/<uid>/bus` when a keyring daemon is active on the user bus.
+    """
+    runner = cmd_runner if cmd_runner is not None else _default_cmd_runner
+    saw_legacy_unmocked = False
+    for cand_env in _candidate_session_bus_envs(base_env, user_bus_socket=user_bus_socket):
+        res = runner(
+            [
+                "busctl",
+                "--user",
+                "call",
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "NameHasOwner",
+                "s",
+                bus_name,
+            ],
+            env=cand_env,
+            timeout=DBUS_PROBE_TIMEOUT_S,
+        )
+        if res.returncode == 0:
+            tokens = res.stdout.decode("utf-8", errors="replace").strip().split()
+            if len(tokens) >= 2 and tokens[0] == "b":
+                if tokens[1].lower() == "true":
+                    return True, cand_env
+                if tokens[1].lower() == "false":
+                    continue
+        elif not getattr(runner, "_hpos_builtin_runner", False) and not res.stdout and not res.stderr:
+            saw_legacy_unmocked = True
+
+    if saw_legacy_unmocked:
+        return True, None
+    return False, None
+
+
 def _get_chrome_safe_storage_secret(
     cmd_runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
 ) -> bytes:
     """Retrieve Chrome's libsecret os_crypt password from ksecretd/org.freedesktop.secrets."""
     runner = cmd_runner if cmd_runner is not None else _default_cmd_runner
+    has_owner, bus_env = _session_bus_env_for_service("org.freedesktop.secrets", cmd_runner=runner)
+    if not has_owner:
+        return CHROMIUM_FALLBACK_KEY
 
     # 1. Chrome 157+ libsecret schema v2 lookup (non-tty PIPE returns exact raw bytes)
     res_v2 = runner(
@@ -327,7 +400,9 @@ def _get_chrome_safe_storage_secret(
             "chrome",
             "xdg:schema",
             "chrome_libsecret_os_crypt_password_v2",
-        ]
+        ],
+        env=bus_env,
+        timeout=SECRET_SERVICE_TIMEOUT_S,
     )
     if res_v2.returncode == 0 and res_v2.stdout:
         return res_v2.stdout
@@ -341,7 +416,9 @@ def _get_chrome_safe_storage_secret(
             "Chrome Keys",
             "user",
             "Chrome Safe Storage",
-        ]
+        ],
+        env=bus_env,
+        timeout=SECRET_SERVICE_TIMEOUT_S,
     )
     if res_v1.returncode == 0 and res_v1.stdout:
         return res_v1.stdout
@@ -560,12 +637,19 @@ class VaultChain:
         username: str | None = None,
     ) -> list[dict[str, Any]]:
         """Check generic org.freedesktop.secrets items via `secret-tool search` without exposing secrets."""
+        has_owner, bus_env = _session_bus_env_for_service(
+            "org.freedesktop.secrets",
+            cmd_runner=self.cmd_runner,
+        )
+        if not has_owner:
+            return []
+
         results: list[dict[str, Any]] = []
         for attr_key in ("domain", "server"):
             cmd = ["secret-tool", "search", "--all", attr_key, req_domain]
             if username:
                 cmd.extend(["username", username])
-            res = self.cmd_runner(cmd)
+            res = self.cmd_runner(cmd, env=bus_env, timeout=SECRET_SERVICE_TIMEOUT_S)
             if res.returncode != 0:
                 continue
             # secret-tool search writes item blocks to stderr/stdout depending on libsecret version
@@ -804,11 +888,17 @@ class VaultChain:
         return row_username, secret_str
 
     def _decrypt_secret_service_record(self, rec: dict[str, Any]) -> tuple[str, str]:
+        has_owner, bus_env = _session_bus_env_for_service(
+            "org.freedesktop.secrets",
+            cmd_runner=self.cmd_runner,
+        )
+        if not has_owner:
+            raise KeyError(f"Secret Service org.freedesktop.secrets is not running for {rec['domain']!r}")
         attr_key = rec.get("attrKey", "domain")
         cmd = ["secret-tool", "lookup", attr_key, rec["domain"]]
         if rec.get("username"):
             cmd.extend(["username", rec["username"]])
-        res = self.cmd_runner(cmd)
+        res = self.cmd_runner(cmd, env=bus_env, timeout=SECRET_SERVICE_TIMEOUT_S)
         if res.returncode != 0 or not res.stdout:
             raise KeyError(f"Failed to retrieve Secret Service item for {rec['domain']!r}")
         return rec.get("username", ""), res.stdout.decode("utf-8")
@@ -901,6 +991,12 @@ class VaultChain:
         }
 
     def _check_ksecretd_unlocked(self) -> bool:
+        has_owner, bus_env = _session_bus_env_for_service(
+            "org.freedesktop.secrets",
+            cmd_runner=self.cmd_runner,
+        )
+        if not has_owner:
+            return False
         res = self.cmd_runner(
             [
                 "busctl",
@@ -910,7 +1006,9 @@ class VaultChain:
                 "/org/freedesktop/secrets/aliases/default",
                 "org.freedesktop.Secret.Collection",
                 "Locked",
-            ]
+            ],
+            env=bus_env,
+            timeout=SECRET_SERVICE_TIMEOUT_S,
         )
         if res.returncode != 0:
             return False

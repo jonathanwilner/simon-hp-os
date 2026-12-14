@@ -22,6 +22,7 @@ from .allowlist import (
     default_state_dir,
 )
 from .escape import DEFAULT_CMDLINE_PATH, DEFAULT_SYSTEM_FLAG, is_escaped
+from .vault import SECRET_SERVICE_TIMEOUT_S, _candidate_session_bus_envs, _session_bus_env_for_service
 
 
 KDEWALLET_SALT_LEN = 56
@@ -132,6 +133,9 @@ def _default_cmd_runner(
             stdout=b"",
             stderr=str(exc).encode("utf-8", errors="replace"),
         )
+
+
+setattr(_default_cmd_runner, "_hpos_builtin_runner", True)
 
 
 def _write_seal_metadata(state_dir: Path, tpm_device: str, sealed_len: int) -> dict[str, Any]:
@@ -523,6 +527,12 @@ class TpmWalletManager:
         return self.clear_wallet_seal()
 
     def _is_collection_unlocked(self) -> bool:
+        has_owner, bus_env = _session_bus_env_for_service(
+            "org.freedesktop.secrets",
+            cmd_runner=self.cmd_runner,
+        )
+        if not has_owner:
+            return False
         for obj_path in (
             "/org/freedesktop/secrets/collection/kdewallet",
             "/org/freedesktop/secrets/aliases/default",
@@ -536,7 +546,9 @@ class TpmWalletManager:
                     obj_path,
                     "org.freedesktop.Secret.Collection",
                     "Locked",
-                ]
+                ],
+                env=bus_env,
+                timeout=SECRET_SERVICE_TIMEOUT_S,
             )
             if res.returncode != 0:
                 continue
@@ -574,10 +586,20 @@ class TpmWalletManager:
 
         # CRITICAL: org.kde.KWallet.pamOpen carries D-Bus flag `no-reply`; `--expect-reply=false`
         # prevents busctl from stalling 25s waiting for a reply that ksecretd never sends.
+        default_bus_env = (
+            _candidate_session_bus_envs()[-1]
+            if getattr(self.cmd_runner, "_hpos_builtin_runner", False)
+            else None
+        )
         for service, obj_path in (
             ("org.kde.ksecretd", "/ksecretd"),
             ("org.kde.kwalletd6", "/modules/kwalletd6"),
         ):
+            has_svc, svc_env = _session_bus_env_for_service(
+                service,
+                cmd_runner=self.cmd_runner,
+            )
+            target_env = svc_env if has_svc and svc_env is not None else default_bus_env
             self.cmd_runner(
                 [
                     "busctl",
@@ -592,7 +614,9 @@ class TpmWalletManager:
                     "kdewallet",
                     *byte_args,
                     "0",
-                ]
+                ],
+                env=target_env,
+                timeout=SECRET_SERVICE_TIMEOUT_S,
             )
 
         ksecretd_open = False

@@ -14,12 +14,15 @@ import unittest
 from unittest import mock
 
 from hpos_auth.allowlist import read_audit_events
-from hpos_auth.cli import main_auth
+from hpos_auth.cli import collect_full_status, main_auth
+from hpos_auth.tpm_wallet import TpmWalletManager
 from hpos_auth.vault import (
     CHROMIUM_AES_IV,
     CHROMIUM_FALLBACK_KEY,
+    SECRET_SERVICE_TIMEOUT_S,
     VaultChain,
     _get_chrome_safe_storage_secret,
+    _session_bus_env_for_service,
     decrypt_chromium_v11,
     derive_chromium_aes_key,
     encrypt_chromium_v11,
@@ -352,6 +355,145 @@ class VaultChainTests(unittest.TestCase):
             cli_out = json.loads(buf.getvalue())
             self.assertEqual(cli_out["handle"], res["handle"])
             self.assertNotIn("secret", cli_out)
+
+    def test_private_dbus_session_skips_unowned_secret_service_under_100ms_and_routes_to_user_bus(self) -> None:
+        import shutil
+        import time
+
+        gpg_entry = self.pass_dir / "hp.com" / "tester.gpg"
+        gpg_entry.parent.mkdir(parents=True, exist_ok=True)
+        gpg_entry.write_bytes(b"FAKE_GPG_CIPHERTEXT")
+
+        called: list[tuple[list[str], dict[str, str] | None, float | None]] = []
+
+        def unowned_bus_runner(
+            cmd: list[str],
+            *,
+            env: dict[str, str] | None = None,
+            timeout: float | None = None,
+            **_kw: object,
+        ) -> subprocess.CompletedProcess[bytes]:
+            called.append((cmd, env, timeout))
+            if "NameHasOwner" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, b"b false\n", b"")
+            # Simulate a 30s D-Bus auto-activation hang if secret-tool or get-property were ever invoked!
+            raise AssertionError(f"Unowned secret service must never invoke {cmd!r}")
+
+        t0 = time.monotonic()
+        vault = VaultChain(
+            chrome_config_dir=self.chrome_dir,
+            pass_dir=self.pass_dir,
+            config_dir=self.cfg_dir,
+            audit_path=self.audit_path,
+            system_flag=self.sys_flag,
+            cmdline_path=self.cmdline,
+            cmd_runner=unowned_bus_runner,
+        )
+        tpm_mgr = TpmWalletManager(
+            state_dir=self.state_dir,
+            config_dir=self.cfg_dir,
+            audit_path=self.audit_path,
+            system_flag=self.sys_flag,
+            cmdline_path=self.cmdline,
+            cmd_runner=unowned_bus_runner,
+        )
+        v_status = vault.status()
+        t_status = tpm_mgr.status()
+        lookup_res = vault.lookup("hp.com")
+        fallback_secret = _get_chrome_safe_storage_secret(cmd_runner=unowned_bus_runner)
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
+
+        self.assertLess(elapsed_ms, 100.0)
+        self.assertFalse(v_status["ksecretdUnlocked"])
+        self.assertFalse(t_status["ksecretdOpen"])
+        self.assertTrue(lookup_res["found"])
+        self.assertEqual(lookup_res["source"], "pass")
+        self.assertEqual(fallback_secret, CHROMIUM_FALLBACK_KEY)
+        self.assertTrue(all("NameHasOwner" in c[0] for c in called))
+
+        # Verify fallback routing from private dbus-run-session bus to /run/user/<uid>/bus
+        fake_user_bus = self.root / "user_bus_sock"
+        fake_user_bus.touch()
+        routed_calls: list[tuple[list[str], str | None, float | None]] = []
+
+        def split_bus_runner(
+            cmd: list[str],
+            *,
+            env: dict[str, str] | None = None,
+            timeout: float | None = None,
+            **_kw: object,
+        ) -> subprocess.CompletedProcess[bytes]:
+            addr = (env or {}).get("DBUS_SESSION_BUS_ADDRESS")
+            routed_calls.append((cmd, addr, timeout))
+            if "NameHasOwner" in cmd:
+                if addr == f"unix:path={fake_user_bus}":
+                    return subprocess.CompletedProcess(cmd, 0, b"b true\n", b"")
+                return subprocess.CompletedProcess(cmd, 0, b"b false\n", b"")
+            if cmd[:2] == ["secret-tool", "lookup"] and "chrome_libsecret_os_crypt_password_v2" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, b"UserBusKSecretKey", b"")
+            return subprocess.CompletedProcess(cmd, 1, b"", b"")
+
+        has_owner, resolved_env = _session_bus_env_for_service(
+            "org.freedesktop.secrets",
+            cmd_runner=split_bus_runner,
+            base_env={"DBUS_SESSION_BUS_ADDRESS": "unix:path=/tmp/private-hpos-bus"},
+            user_bus_socket=fake_user_bus,
+        )
+        self.assertTrue(has_owner)
+        assert resolved_env is not None
+        self.assertEqual(resolved_env["DBUS_SESSION_BUS_ADDRESS"], f"unix:path={fake_user_bus}")
+
+        with mock.patch("hpos_auth.vault._candidate_session_bus_envs") as mock_cands:
+            mock_cands.return_value = [
+                {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/tmp/private-hpos-bus"},
+                {"DBUS_SESSION_BUS_ADDRESS": f"unix:path={fake_user_bus}"},
+            ]
+            secret = _get_chrome_safe_storage_secret(cmd_runner=split_bus_runner)
+            self.assertEqual(secret, b"UserBusKSecretKey")
+            st_calls = [c for c in routed_calls if c[0][0] == "secret-tool"]
+            self.assertEqual(len(st_calls), 1)
+            self.assertEqual(st_calls[0][1], f"unix:path={fake_user_bus}")
+            self.assertEqual(st_calls[0][2], SECRET_SERVICE_TIMEOUT_S)
+
+        # Live isolated dbus-run-session benchmark (< 100 ms end-to-end) when dbus-run-session is installed
+        dbus_run = shutil.which("dbus-run-session")
+        busctl_bin = shutil.which("busctl")
+        if dbus_run and busctl_bin:
+            src_dir = str(Path(__file__).resolve().parents[1] / "src")
+            probe_code = (
+                "import os, time; "
+                "from pathlib import Path; "
+                "import hpos_auth.vault as v; "
+                "orig = v._candidate_session_bus_envs; "
+                "v._candidate_session_bus_envs = lambda base_env=None, user_bus_socket=None: [dict(os.environ)]; "
+                "from hpos_auth.cli import collect_full_status; "
+                "t0 = time.monotonic(); "
+                "st = collect_full_status(); "
+                "ms = (time.monotonic() - t0) * 1000.0; "
+                "assert not st['vault']['ksecretdUnlocked']; "
+                "assert ms < 100.0, f'Expected <100ms in isolated dbus-run-session, got {ms:.1f}ms'"
+            )
+            live_env = {
+                **os.environ,
+                "PYTHONPATH": src_dir,
+                "HPOS_CHROME_CONFIG_DIR": str(self.chrome_dir),
+                "PASSWORD_STORE_DIR": str(self.pass_dir),
+                "HPOS_AUTH_CONFIG_DIR": str(self.cfg_dir),
+                "HPOS_AUTH_STATE_DIR": str(self.state_dir),
+            }
+            live_res = subprocess.run(
+                [dbus_run, "--", os.sys.executable, "-c", probe_code],
+                env=live_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+                timeout=5.0,
+            )
+            self.assertEqual(
+                live_res.returncode,
+                0,
+                live_res.stderr.decode("utf-8", errors="replace"),
+            )
 
 
 if __name__ == "__main__":

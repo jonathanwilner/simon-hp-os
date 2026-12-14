@@ -143,8 +143,11 @@ in
           xdg.configFile."DankMaterialShell/plugins/hpOsAuth".source = dmsDir;
           home.activation.registerHpOsAuthDms = dagEntryAfter [
             "writeBoundary"
+            "linkGeneration"
+            "dmsSettingsInit"
             "goranDmsSettingsInit"
             "goranDmsVpnWidgets"
+            "hpOsFleetAppearanceDefaults"
           ] ''
             if [ -z "''${DRY_RUN_CMD:-}" ]; then
               ${pkgs.python3}/bin/python3 ${dmsDir}/register-dms.py \
@@ -162,6 +165,7 @@ in
           lib.mkMerge [
             {
               services.passless.environment.PASSLESS_ALLOWLIST_FILE = lib.mkDefault allowlistPath;
+              systemd.user.services.passless.Install.WantedBy = lib.mkAfter [ "default.target" ];
             }
             (lib.optionalAttrs (options.services.passless ? allowlistFile) {
               services.passless.allowlistFile = lib.mkDefault allowlistPath;

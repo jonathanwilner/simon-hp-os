@@ -190,6 +190,7 @@ let
       "!/var/lib/hpos-auth/DISABLED"
       "!%h/.config/hpos-auth/DISABLED"
     ];
+    assert builtins.elem "default.target" passlessSvc.Install.WantedBy;
     true;
 in
 pkgs.runCommand "hp-os-auth-module-eval-check"
