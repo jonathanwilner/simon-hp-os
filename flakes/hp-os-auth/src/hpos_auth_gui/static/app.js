@@ -6,6 +6,8 @@
 
   const els = {
     hostBadge: document.getElementById("host-badge"),
+    capPassless: document.getElementById("cap-passless"),
+    capPasslessText: document.getElementById("cap-passless-text"),
     capAllowlist: document.getElementById("cap-allowlist"),
     capAllowlistText: document.getElementById("cap-allowlist-text"),
     capTpm: document.getElementById("cap-tpm"),
@@ -25,6 +27,14 @@
     testRegCheck: document.getElementById("test-reg-check"),
     testVerdictBadge: document.getElementById("test-verdict-badge"),
     groupsContainer: document.getElementById("domain-groups-container"),
+    passlessCardTag: document.getElementById("passless-card-tag"),
+    passlessSvcPill: document.getElementById("passless-svc-pill"),
+    passlessUhidPill: document.getElementById("passless-uhid-pill"),
+    passlessCountPill: document.getElementById("passless-count-pill"),
+    passlessMsBadge: document.getElementById("passless-ms-badge"),
+    passlessPingoneBadge: document.getElementById("passless-pingone-badge"),
+    passlessStorageHealth: document.getElementById("passless-storage-health"),
+    passlessRpChips: document.getElementById("passless-rp-chips"),
     tpmDevPill: document.getElementById("tpm-dev-pill"),
     tpmKsecretPill: document.getElementById("tpm-ksecret-pill"),
     tpmSealPill: document.getElementById("tpm-seal-pill"),
@@ -200,6 +210,101 @@
     }
   }
 
+  function renderPassless(passless) {
+    if (!passless || typeof passless !== "object") return;
+    const svcActive = Boolean(passless.serviceActive);
+    const uhidOk = Boolean(passless.uhidPresent);
+    const vkeyOk = Boolean(passless.virtualKeyPresent);
+    const usbId = passless.virtualKeyUsbId || "1050:0402";
+    const total = Number(passless.totalCredentials || 0);
+    const rpCount = Number(passless.rpCount || 0);
+    const backend = (passless.backendType || "pass").toUpperCase();
+    const transportReady = Boolean(passless.transportReady);
+
+    if (els.passlessSvcPill) {
+      els.passlessSvcPill.textContent = `passless.service: ${svcActive ? "ACTIVE" : "INACTIVE"}`;
+    }
+    if (els.passlessUhidPill) {
+      const uhidState = vkeyOk ? `YubiKey (${usbId}) READY` : uhidOk ? "UHID PRESENT · KEY IDLE" : "ABSENT";
+      els.passlessUhidPill.textContent = `/dev/uhid: ${uhidState}`;
+    }
+    if (els.passlessCountPill) {
+      els.passlessCountPill.textContent = `LOCAL KEYS: ${total} (${rpCount} RPs · ${backend})`;
+    }
+    if (els.passlessCardTag) {
+      setTone(els.passlessCardTag, transportReady ? "green" : "gold");
+      els.passlessCardTag.textContent = transportReady
+        ? `UHID ${usbId} · READY`
+        : `UHID ${usbId} · CHECK SERVICE`;
+    }
+    if (els.capPassless && els.capPasslessText) {
+      setTone(els.capPassless, transportReady && total > 0 ? "green" : transportReady ? "ice" : "gold");
+      els.capPasslessText.textContent = `PASSLESS UHID: ${usbId} · ${total} LOCAL KEYS`;
+    }
+
+    const keyRps = passless.keyRps || {};
+    const msInfo = keyRps["microsoft.com"] || {};
+    const pgInfo = keyRps["pingone.com"] || {};
+    const msCount = Number(msInfo.credentialCount || 0);
+    const pgCount = Number(pgInfo.credentialCount || 0);
+
+    if (els.passlessMsBadge) {
+      if (msCount > 0 && transportReady) {
+        setTone(els.passlessMsBadge, "green");
+        els.passlessMsBadge.textContent = `READY · ${msCount} KEY${msCount === 1 ? "" : "S"}`;
+      } else if (msCount > 0) {
+        setTone(els.passlessMsBadge, "ice");
+        els.passlessMsBadge.textContent = `${msCount} KEY${msCount === 1 ? "" : "S"} · SVC OFF`;
+      } else {
+        setTone(els.passlessMsBadge, "gold");
+        els.passlessMsBadge.textContent = "0 LOCAL KEYS · ENROLL";
+      }
+    }
+
+    if (els.passlessPingoneBadge) {
+      if (pgCount > 0 && transportReady) {
+        setTone(els.passlessPingoneBadge, "green");
+        els.passlessPingoneBadge.textContent = `READY · ${pgCount} KEY${pgCount === 1 ? "" : "S"}`;
+      } else if (pgCount > 0) {
+        setTone(els.passlessPingoneBadge, "ice");
+        els.passlessPingoneBadge.textContent = `${pgCount} KEY${pgCount === 1 ? "" : "S"} · SVC OFF`;
+      } else {
+        setTone(els.passlessPingoneBadge, "gold");
+        els.passlessPingoneBadge.textContent = "0 LOCAL KEYS · ENROLL";
+      }
+    }
+
+    if (els.passlessStorageHealth) {
+      const storagePath = passless.storagePath || "~/.local/share/passless";
+      const healthy = Boolean(passless.storageHealthy);
+      els.passlessStorageHealth.textContent = `${storagePath} · ${healthy ? "HEALTHY" : "UNINITIALIZED"}`;
+    }
+
+    if (els.passlessRpChips) {
+      const rps = Array.isArray(passless.relyingParties) ? passless.relyingParties : [];
+      els.passlessRpChips.innerHTML = "";
+      if (rps.length === 0) {
+        const empty = document.createElement("span");
+        empty.className = "muted-text";
+        empty.textContent = "No local FIDO2 credentials stored yet — enroll a USB security key below for offline/GFW-proof sign-in.";
+        els.passlessRpChips.appendChild(empty);
+      } else {
+        for (const item of rps) {
+          const chip = document.createElement("span");
+          chip.className = "rp-chip";
+          const nameSpan = document.createElement("span");
+          nameSpan.textContent = String(item.rpId || "");
+          const countSpan = document.createElement("span");
+          countSpan.className = "rp-chip-count";
+          countSpan.textContent = `×${Number(item.count || 0)}`;
+          chip.appendChild(nameSpan);
+          chip.appendChild(countSpan);
+          els.passlessRpChips.appendChild(chip);
+        }
+      }
+    }
+  }
+
   function renderTpm(tpm, vault) {
     if (!tpm) return;
     const devOk = Boolean(tpm.devicePresent || tpm.tpmAvailable);
@@ -280,6 +385,7 @@
       currentState = data;
       if (data.host) els.hostBadge.textContent = `HOST · ${data.host}`;
       renderAllowlist(data.allowlist);
+      renderPassless(data.passless);
       renderVault(data.vault);
       renderTpm(data.tpmWallet, data.vault);
       renderEscape(data.escape);
@@ -427,6 +533,25 @@
   });
 
   els.refreshStateBtn.addEventListener("click", loadState);
+
+  document.querySelectorAll("[data-enroll-target]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const targetId = btn.getAttribute("data-enroll-target") || "";
+      if (!targetId) return;
+      try {
+        const resp = await apiPost("/api/passless/enroll-open", { targetId });
+        const enr = resp.enrollment || {};
+        renderAudit(resp.audit);
+        if (enr.launched) {
+          showToast(`Opened ${enr.label || targetId} in Chrome — choose USB security key (HP-OS Passkeys)`);
+        } else {
+          showToast(`Enrollment URL: ${enr.url || targetId}`, true);
+        }
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  });
 
   document.querySelectorAll("[data-copy-cmd]").forEach((btn) => {
     btn.addEventListener("click", async () => {

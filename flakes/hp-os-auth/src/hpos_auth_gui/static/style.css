@@ -799,6 +799,107 @@ input:checked + .gmt-switch::after {
   white-space: nowrap;
 }
 
+/* Local FIDO2 Passkeys (passless — GFW-Proof / Offline) Card */
+.passless-readiness-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 560px) {
+  .passless-readiness-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.readiness-well {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.readiness-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.readiness-domain {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--hds-text-primary);
+}
+
+.readiness-sub {
+  font-size: 11px;
+  color: var(--hds-text-secondary);
+}
+
+.passless-inventory-well {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.passless-rp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--hds-bg-elevated);
+  border: 1px solid var(--hds-divider);
+  color: var(--hds-text-primary);
+}
+
+.rp-chip-count {
+  color: var(--hds-brand);
+}
+
+.passless-enroll-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.passless-enroll-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.passless-enroll-btn {
+  flex: 1 1 auto;
+}
+
+.passless-guidance-list {
+  margin: 0;
+  padding: 10px 12px 10px 28px;
+  border-radius: var(--r-well);
+  background: var(--hds-bg-well);
+  border: 1px solid var(--hds-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--hds-text-secondary);
+}
+
+.passless-guidance-list strong {
+  color: var(--hds-text-primary);
+}
+
 /* Audit Table */
 .toast-banner {
   font-size: 11.5px;

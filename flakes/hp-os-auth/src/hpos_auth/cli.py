@@ -21,6 +21,7 @@ from .allowlist import (
     upsert_rule,
 )
 from .escape import is_escaped, set_escape_state
+from .passless_status import collect_passless_status
 from .tpm_wallet import TpmWalletManager
 from .vault import VaultChain
 
@@ -31,11 +32,15 @@ def _emit_json(payload: Any) -> None:
 
 
 def collect_full_status() -> dict[str, Any]:
-    """Gather consolidated HP-OS Auth runtime, allowlist, vault, TPM, and escape status."""
+    """Gather consolidated HP-OS Auth runtime, allowlist, passless, vault, TPM, and escape status."""
     escape_info = is_escaped()
     allowlist_data = load_allowlist()
     vault_status = VaultChain().status()
     tpm_status = TpmWalletManager().status()
+    passless_info = collect_passless_status(
+        allowlist_data=allowlist_data,
+        escape_active=bool(escape_info.get("escaped")),
+    )
     return {
         "ok": True,
         "configDir": str(default_config_dir()),
@@ -48,6 +53,7 @@ def collect_full_status() -> dict[str, Any]:
             "enabledCount": sum(1 for r in allowlist_data.get("rules", []) if r.get("enabled", True)),
             "updatedAt": allowlist_data.get("updatedAt"),
         },
+        "passless": passless_info,
         "vault": vault_status,
         "tpmWallet": tpm_status,
     }
@@ -141,9 +147,15 @@ def main_auth(argv: list[str] | None = None) -> int:
             esc = "ESCAPED (DISABLED)" if payload["escape"]["escaped"] else "ACTIVE"
             tpm = "ENROLLED" if payload["tpmWallet"]["enrolled"] else "NOT_ENROLLED"
             unlocked = "UNLOCKED" if payload["vault"]["ksecretdUnlocked"] else "LOCKED"
+            pl = payload["passless"]
+            pl_svc = "ACTIVE" if pl["serviceActive"] else "INACTIVE"
+            pl_key = f"{pl['virtualKeyName']} ({pl['virtualKeyUsbId']})" if pl["virtualKeyPresent"] else "ABSENT"
+            ms_rdy = "READY" if pl["microsoftReady"] else "NO_LOCAL_KEY"
+            pg_rdy = "READY" if pl["pingoneReady"] else "NO_LOCAL_KEY"
             lines = [
                 f"HP-OS Auth Status: {esc}",
                 f"  Allowlist Rules: {payload['allowlist']['enabledCount']}/{payload['allowlist']['ruleCount']} enabled ({payload['allowlistPath']})",
+                f"  Passless UHID:   service={pl_svc}, uhid={pl_key}, localKeys={pl['totalCredentials']} ({pl['rpCount']} RPs; microsoft.com={ms_rdy}, pingone.com={pg_rdy})",
                 f"  VaultChain:      primary={payload['vault']['primary']} ({payload['vault']['chromeLoginCount']} logins, ksecretd={unlocked}), fallback={payload['vault']['fallback']} ({payload['vault']['passEntryCount']} entries)",
                 f"  TPM 2.0 Wallet:  {tpm} (hierarchy={payload['tpmWallet']['hierarchy']}, bindPcr7={payload['tpmWallet']['bindPcr7']}, device={payload['tpmWallet']['tpmDevice']})",
             ]

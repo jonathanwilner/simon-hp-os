@@ -68,6 +68,8 @@ let
       grep -q 'Audio.setNodeVolume(device.modelData, value)' modules/hpos/controlcenter/HposAudioDevices.qml
       # Regression guard: keep HP-OS Passkeys & Vault status pill in iNiR bar and Control Center.
       grep -q '"passkeys"' modules/iris/bar/IrisIsland.qml
+      grep -q 'IrisPieces.openPasskeysCenter()' modules/iris/bar/IrisIsland.qml
+      grep -q 'function openPasskeysCenter' modules/iris/pieces/IrisPieces.qml
       grep -q 'PasskeysControl' modules/hpos/controlcenter/HposControlCenter.qml
     '';
     installPhase = ''

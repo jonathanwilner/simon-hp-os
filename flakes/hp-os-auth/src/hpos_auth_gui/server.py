@@ -1121,6 +1121,57 @@ class FallbackHposAuthBackend:
         )
         return {"ok": True, "enrolled": False, "hadSeal": had_seal}
 
+    def passless_status(self) -> dict[str, Any]:
+        try:
+            from hpos_auth.passless_status import collect_passless_status
+
+            return sanitize_no_secrets(
+                collect_passless_status(
+                    allowlist_data=self.get_allowlist_snapshot(),
+                    escape_active=self.is_escaped()["disabled"],
+                    skip_systemctl=os.environ.get("HPOS_AUTH_SKIP_SYSTEMCTL") == "1",
+                )
+            )
+        except Exception:
+            return {
+                "serviceUnit": "passless.service",
+                "serviceActive": False,
+                "serviceState": "unknown",
+                "uhidDevice": "/dev/uhid",
+                "uhidPresent": Path("/dev/uhid").exists(),
+                "virtualKeyPresent": False,
+                "virtualKeyUsbId": "1050:0402",
+                "virtualKeyName": "YubiKey FIDO",
+                "transportReady": False,
+                "backendType": "pass",
+                "storagePath": str(Path.home() / ".local/share/passless/password-store/fido2"),
+                "storageExists": False,
+                "storageHealthy": False,
+                "totalCredentials": 0,
+                "rpCount": 0,
+                "rpCounts": {},
+                "relyingParties": [],
+                "keyRps": {},
+                "microsoftReady": False,
+                "pingoneReady": False,
+                "liveReady": False,
+                "googleReady": False,
+                "enrollmentTargets": [],
+                "secretBytes": 0,
+            }
+
+    def open_passless_enrollment(self, target_id: str) -> dict[str, Any]:
+        from hpos_auth.passless_status import open_passless_enrollment_target
+
+        res = open_passless_enrollment_target(target_id)
+        self.record_audit(
+            "passless_enrollment_opened",
+            target=str(res.get("rpId") or target_id),
+            source="passless-enroll",
+            verdict="LAUNCHED" if res.get("launched") else str(res.get("reason") or "NOT_LAUNCHED"),
+        )
+        return sanitize_no_secrets(res)
+
 
 class RealHposAuthBackend:
     """Direct production adapter over Lane B `hpos_auth` modules."""
@@ -1132,6 +1183,8 @@ class RealHposAuthBackend:
         vault_mod: Any,
         tpm_mod: Any,
         *,
+        passless_mod: Any | None = None,
+        enrollment_opener: Callable[[list[str]], int | None] | None = None,
         vault_factory: Callable[[], Any] | None = None,
         tpm_factory: Callable[[], Any] | None = None,
         skip_systemctl: bool | None = None,
@@ -1142,6 +1195,8 @@ class RealHposAuthBackend:
         self.escape = escape_mod
         self.vault = vault_mod
         self.tpm_wallet = tpm_mod
+        self.passless = passless_mod
+        self._enrollment_opener = enrollment_opener
         self._vault_factory = vault_factory
         self._tpm_factory = tpm_factory
         self._skip_systemctl = (
@@ -1516,6 +1571,39 @@ class RealHposAuthBackend:
         raw = clear_fn()
         return sanitize_no_secrets(raw) if raw is not None else {"enrolled": False}
 
+    def _get_passless_mod(self) -> Any:
+        if self.passless is not None:
+            return self.passless
+        self.passless = importlib.import_module("hpos_auth.passless_status")
+        return self.passless
+
+    def passless_status(self) -> dict[str, Any]:
+        mod = self._get_passless_mod()
+        raw = mod.collect_passless_status(
+            allowlist_data=self.get_allowlist_snapshot(),
+            escape_active=self.is_escaped()["disabled"],
+            skip_systemctl=self._skip_systemctl,
+        )
+        return sanitize_no_secrets(raw)
+
+    def open_passless_enrollment(self, target_id: str) -> dict[str, Any]:
+        mod = self._get_passless_mod()
+        res = mod.open_passless_enrollment_target(
+            target_id,
+            opener=self._enrollment_opener,
+        )
+        if hasattr(self.allowlist, "append_audit_event"):
+            self.allowlist.append_audit_event(
+                "passless_enrollment_opened",
+                {
+                    "rpId": str(res.get("rpId") or target_id),
+                    "targetId": str(res.get("targetId") or target_id),
+                    "source": "passless-enroll",
+                    "verdict": "LAUNCHED" if res.get("launched") else str(res.get("reason") or "NOT_LAUNCHED"),
+                },
+            )
+        return sanitize_no_secrets(res)
+
 
 def load_backend(
     state_dir: Path | None = None,
@@ -1529,12 +1617,14 @@ def load_backend(
             escape_mod = importlib.import_module("hpos_auth.escape")
             vault_mod = importlib.import_module("hpos_auth.vault")
             tpm_mod = importlib.import_module("hpos_auth.tpm_wallet")
+            passless_mod = importlib.import_module("hpos_auth.passless_status")
             return (
                 RealHposAuthBackend(
                     allowlist_mod,
                     escape_mod,
                     vault_mod,
                     tpm_mod,
+                    passless_mod=passless_mod,
                     **real_kwargs,
                 ),
                 "hpos_auth",
@@ -1980,6 +2070,27 @@ class HposAuthRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if route == "/api/passless/enroll-open":
+                raw_target = body.get("targetId", body.get("target_id", body.get("target")))
+                if raw_target is None or not str(raw_target).strip():
+                    raise ValueError("Missing required field 'targetId'.")
+                open_fn = getattr(backend, "open_passless_enrollment", None)
+                if not callable(open_fn):
+                    from hpos_auth.passless_status import open_passless_enrollment_target
+
+                    enroll_res = sanitize_no_secrets(open_passless_enrollment_target(str(raw_target)))
+                else:
+                    enroll_res = open_fn(str(raw_target))
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "enrollment": enroll_res,
+                        "audit": backend.read_audit_events(limit=50),
+                    },
+                )
+                return
+
             self._send_json(
                 HTTPStatus.NOT_FOUND,
                 {"ok": False, "error": "not_found", "message": f"Unknown endpoint {route!r}."},
@@ -2073,12 +2184,15 @@ class HposAuthGuiServer(ThreadingHTTPServer):
             if hasattr(backend, "get_allowlist_snapshot")
             else _normalize_allowlist_snapshot(backend.load_allowlist())
         )
+        passless_fn = getattr(backend, "passless_status", None)
+        passless_snap = passless_fn() if callable(passless_fn) else {}
         return {
             "ok": True,
             "host": socket.gethostname(),
             "backend": self.backend_kind,
             "escape": backend.is_escaped(),
             "allowlist": allowlist_snap,
+            "passless": passless_snap,
             "vault": backend.vault_status(),
             "tpmWallet": backend.tpm_status(),
             "audit": backend.read_audit_events(limit=50),

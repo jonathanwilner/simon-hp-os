@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import qs.modules.common.widgets
 import qs.modules.iris.components
+import qs.modules.iris.pieces
 import qs.modules.iris.style
 import qs.modules.hpos.design
 
@@ -22,6 +23,8 @@ ColumnLayout {
     readonly property bool tpmEnrolled: Boolean(state.tpmWallet && state.tpmWallet.enrolled)
     readonly property bool ksecretdUnlocked: Boolean(state.vault && state.vault.ksecretdUnlocked)
     readonly property int chromeLoginCount: Number((state.vault && state.vault.chromeLoginCount) || 0)
+    readonly property int passlessKeyCount: Number((state.passless && state.passless.totalCredentials) || 0)
+    readonly property bool passlessReady: Boolean(state.passless && state.passless.virtualKeyPresent)
 
     readonly property string detail: escaped
         ? HposTokens.tr("Escape Valve active — auto-auth paused", "应急阀门已启用 — 自动认证已暂停")
@@ -52,7 +55,7 @@ ColumnLayout {
     }
 
     function openCenter() {
-        Quickshell.execDetached(["hp-os-auth-center"])
+        IrisPieces.openPasskeysCenter()
     }
 
     Component.onCompleted: refresh()
@@ -138,6 +141,7 @@ ColumnLayout {
             font.pixelSize: IrisStyle.typeCaption
             text: "TPM 2.0: " + (root.tpmEnrolled ? "SEALED" : "NOT ENROLLED")
                 + " · Chrome: " + root.chromeLoginCount + " (" + (root.ksecretdUnlocked ? "OPEN" : "LOCKED") + ")"
+                + (root.state.passless ? (" · Passless: " + root.passlessKeyCount + (root.passlessReady ? " (UHID)" : "")) : "")
         }
 
         IrisText {

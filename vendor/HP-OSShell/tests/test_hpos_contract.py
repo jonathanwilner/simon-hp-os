@@ -136,6 +136,58 @@ class HposContract(unittest.TestCase):
         self.assertIn('property JsonObject controlCenter: JsonObject {', schema)
         self.assertIn('property list<string> actions: ["focus", "darkMode", "nightLight", "profiles", "mic", "idle", "snip", "lock", "settings", "session"]', schema)
 
+    def test_passkeys_shield_opens_auth_center_without_control_center(self):
+        island = self.read('modules/iris/bar/IrisIsland.qml')
+        pieces = self.read('modules/iris/pieces/IrisPieces.qml')
+        zones = self.read('modules/iris/bar/island/IslandBarZones.qml')
+        face = self.read('modules/iris/components/IrisBubbleFace.qml')
+        self.assertIn('["passkeys", "network", "sound", "controls"]', island)
+        activate_piece = island.split('function activatePiece(kind: string, part): void {', 1)[1].split('function activateBubble(', 1)[0]
+        self.assertIn('if (kind === "passkeys")', activate_piece)
+        self.assertIn('IrisPieces.openPasskeysCenter()', activate_piece)
+        self.assertNotIn('openControlCenterFrom', activate_piece)
+        self.assertNotIn('controlPickerRequest', activate_piece)
+        activate_bubble = island.split('function activateBubble(kind: string, part): void {', 1)[1].split('onPageChanged:', 1)[0]
+        self.assertIn('IrisPieces.openPasskeysCenter()', activate_bubble)
+        self.assertIn('else root.openControlCenterFrom(part)', activate_bubble)
+        self.assertIn('function openPasskeysCenter(): void {', pieces)
+        self.assertIn('GlobalStates.controlPanelOpen = false', pieces)
+        self.assertIn('ShellExec.execDetachedArgs(["hp-os-auth-center"])', pieces)
+        self.assertIn('else if (kind === "passkeys") root.openPasskeysCenter()', pieces)
+        self.assertIn('HposTokens.tr("HP-OS Passkeys & Vault"', pieces)
+        self.assertIn('HposTokens.tr("Control Center"', pieces)
+        self.assertIn('StyledToolTip {', island)
+        self.assertIn('text: IrisPieces.tooltipOf(barPiece.modelData)', island)
+        self.assertIn('text: IrisPieces.tooltipOf(piece.kind)', zones)
+        self.assertIn('id: passkeysBody', face)
+        self.assertIn('Translation.tr("HP-OS Passkeys & Vault")', face)
+        node = shutil.which('node')
+        if node:
+            open_body = pieces.split('function openPasskeysCenter(): void {', 1)[1].split('\n    }\n    // A tap on a bubble', 1)[0]
+            script = """
+const assert = require('node:assert/strict');
+let focused = [], launched = [];
+const GlobalStates = {controlPanelOpen: true, searchOpen: true};
+const IrisState = {bubbleCard: {kind: 'sound'}, controlPickerRequest: 'passkeys'};
+const CompositorService = {isNiri: true};
+const NiriService = {windows: [], focusWindow: id => focused.push(id)};
+const ShellExec = {execDetachedArgs: args => launched.push(args)};
+function openPasskeysCenter() { BODY }
+openPasskeysCenter();
+assert.equal(GlobalStates.controlPanelOpen, false);
+assert.equal(GlobalStates.searchOpen, false);
+assert.equal(IrisState.bubbleCard, null);
+assert.equal(IrisState.controlPickerRequest, '');
+assert.deepEqual(launched, [['hp-os-auth-center']]);
+assert.deepEqual(focused, []);
+launched = [];
+NiriService.windows = [{id: 42, title: 'HP-OS · GMT-OS Passkeys & Vault Control Center', app_id: 'google-chrome'}];
+openPasskeysCenter();
+assert.deepEqual(focused, [42]);
+assert.deepEqual(launched, []);
+""".replace('BODY', open_body)
+            subprocess.run([node, '-e', script], check=True, capture_output=True, text=True)
+
     def test_hpos_audio_selection_uses_confirmed_node(self):
         devices = self.read('modules/iris/components/IrisDeviceList.qml')
         self.assertIn('Config.options?.panelFamily === "hpos" ? Audio.rawSink?.id : Audio.defaultSink?.id', devices)

@@ -21,6 +21,10 @@
       </div>
 
       <div class="topbar-capsules" role="status" aria-live="polite">
+        <span class="status-capsule tone-ice" id="cap-passless">
+          <span class="cap-indicator" aria-hidden="true"></span>
+          <span id="cap-passless-text">PASSLESS UHID: CHECKING</span>
+        </span>
         <span class="status-capsule tone-green" id="cap-allowlist">
           <span class="cap-indicator" aria-hidden="true"></span>
           <span id="cap-allowlist-text">PASSKEY ALLOWLIST: ACTIVE</span>
@@ -122,8 +126,88 @@
         </div>
       </section>
 
-      <!-- Right Column: 3 Stacked Operational Cards -->
-      <aside class="ops-stack" aria-label="Hardware Security, Vault Chain, and Escape Controls">
+      <!-- Right Column: 4 Stacked Operational Cards -->
+      <aside class="ops-stack" aria-label="Local FIDO2 Passkeys, Hardware Security, Vault Chain, and Escape Controls">
+        <!-- Card 0: Local FIDO2 Passkeys (passless — GFW-Proof / Offline) -->
+        <section class="wayland-surface ops-card passless-card specular-card" id="passless-card" aria-labelledby="passless-heading">
+          <div class="surface-header compact-header">
+            <div class="surface-header-left">
+              <span class="wl-pill font-mono">wl://surf-passless · seat0</span>
+              <h2 class="surface-title font-gold" id="passless-heading">LOCAL FIDO2 PASSKEYS · PASSLESS (GFW-PROOF / OFFLINE)</h2>
+            </div>
+            <span class="policy-tag tone-ice font-mono" id="passless-card-tag">UHID 1050:0402</span>
+          </div>
+
+          <div class="telemetry-pills font-mono">
+            <span class="telemetry-pill" id="passless-svc-pill">passless.service: CHECKING</span>
+            <span class="telemetry-pill" id="passless-uhid-pill">/dev/uhid · 1050:0402: CHECKING</span>
+            <span class="telemetry-pill" id="passless-count-pill">LOCAL KEYS: 0 (0 RPs)</span>
+          </div>
+
+          <div class="passless-readiness-grid">
+            <div class="recessed-well readiness-well" id="passless-ms-well">
+              <div class="readiness-top">
+                <span class="readiness-domain font-mono">microsoft.com</span>
+                <span class="verdict-badge tone-neutral font-mono" id="passless-ms-badge">CHECKING</span>
+              </div>
+              <span class="readiness-sub">Microsoft Work / HP Entra offline FIDO2</span>
+            </div>
+            <div class="recessed-well readiness-well" id="passless-pingone-well">
+              <div class="readiness-top">
+                <span class="readiness-domain font-mono">pingone.com</span>
+                <span class="verdict-badge tone-neutral font-mono" id="passless-pingone-badge">CHECKING</span>
+              </div>
+              <span class="readiness-sub">HP PingOne SSO offline FIDO2</span>
+            </div>
+          </div>
+
+          <div class="recessed-well passless-inventory-well">
+            <div class="well-label-row">
+              <span class="well-title">LOCAL CREDENTIAL INVENTORY (0 SECRET BYTES READ)</span>
+              <span class="well-hint font-mono" id="passless-storage-health">~/.local/share/passless</span>
+            </div>
+            <div class="passless-rp-chips font-mono" id="passless-rp-chips">
+              <span class="muted-text">Scanning local passless credential directories…</span>
+            </div>
+          </div>
+
+          <div class="passless-enroll-block">
+            <span class="well-title">ENROLL GFW-PROOF USB SECURITY KEY IN ACTIVE CHROME</span>
+            <div class="passless-enroll-actions">
+              <button
+                type="button"
+                class="btn btn-gold btn-sm passless-enroll-btn"
+                data-enroll-target="microsoft-work"
+                title="Open https://mysignins.microsoft.com/security-info in Chrome"
+              >
+                Microsoft Work / HP Entra
+              </button>
+              <button
+                type="button"
+                class="btn btn-ice btn-sm passless-enroll-btn"
+                data-enroll-target="microsoft-personal"
+                title="Open https://account.live.com/proofs/manage in Chrome"
+              >
+                Microsoft Personal
+              </button>
+              <button
+                type="button"
+                class="btn btn-ice btn-sm passless-enroll-btn"
+                data-enroll-target="google"
+                title="Open https://myaccount.google.com/signinoptions/passkeys in Chrome"
+              >
+                Google Account Security Keys
+              </button>
+            </div>
+          </div>
+
+          <ol class="passless-guidance-list">
+            <li>Click <strong>Add sign-in method → Security key → USB device</strong>.</li>
+            <li>In Chrome's WebAuthn dialog, select <strong>Use a different device → USB security key</strong> (<span class="font-mono">HP-OS Passkeys</span> / <span class="font-mono">YubiKey FIDO</span>) instead of <strong>Google Password Manager</strong>.</li>
+            <li>Credentials saved to <span class="font-mono">passless</span> authenticate locally over <span class="font-mono">/dev/uhid</span> and work behind the GFW with all VPNs and proxies off.</li>
+          </ol>
+        </section>
+
         <!-- Card 1: TPM 2.0 Auto-Open for ksecretd / KWallet (No PCR 7) -->
         <section class="wayland-surface ops-card specular-card" aria-labelledby="tpm-heading">
           <div class="surface-header compact-header">

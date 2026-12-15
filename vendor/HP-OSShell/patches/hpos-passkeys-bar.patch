@@ -1,5 +1,5 @@
 diff --git a/modules/iris/bar/IrisIsland.qml b/modules/iris/bar/IrisIsland.qml
-index 2364275..3213609 100644
+index 23642758..027eab23 100644
 --- a/modules/iris/bar/IrisIsland.qml
 +++ b/modules/iris/bar/IrisIsland.qml
 @@ -970,7 +970,7 @@ Item {
@@ -16,15 +16,82 @@ index 2364275..3213609 100644
      }
      function activatePiece(kind: string, part): void {
 +        if (kind === "passkeys") {
-+            IrisState.controlPickerRequest = "passkeys"
-+            root.openControlCenterFrom(part)
++            root.expanded = false
++            IrisPieces.openPasskeysCenter()
 +            return
 +        }
          if (IrisPieces.act(kind, root.targetScreen?.name ?? "")) return
          if (root.opensCards && root.cardKinds.includes(kind) && part) {
              root.toggleBubbleCard(kind, part, "island-piece-" + kind)
+@@ -1286,6 +1291,11 @@ Item {
+             size: Math.min(r.width, r.height), source: "island-piece-" + kind })
+     }
+     function activateBubble(kind: string, part): void {
++        if (kind === "passkeys") {
++            root.expanded = false
++            IrisPieces.openPasskeysCenter()
++            return
++        }
+         if (IrisPieces.act(kind, root.targetScreen?.name ?? "")) return
+         if (root.opensCards && root.cardKinds.includes(kind) && part) root.toggleBubbleCard(kind, part, "island-" + part.slot)
+         else if (kind === "sound") Audio.toggleMute()
+@@ -2890,7 +2900,7 @@ Item {
+ 
+             Grid {
+                 id: barPieceRow
+-                z: 1
++                z: 2
+                 columns: root.vertical ? 1 : Math.max(1, root.barPieces.length)
+                 x: root.vertical ? Math.round((parent.width - width) / 2)
+                     : root.piecesAtStart ? Math.round(12 * root.d) : parent.width - width - Math.round(12 * root.d)
+@@ -2939,6 +2949,16 @@ Item {
+                             onHoveredChanged: root.hoveredPieces += pieceHover.hovered ? 1 : -1
+                         }
+                         Component.onDestruction: if (pieceHover.hovered) root.hoveredPieces -= 1
++                        MouseArea {
++                            anchors.fill: parent
++                            visible: !barPiece.strip
++                            acceptedButtons: Qt.MiddleButton | Qt.RightButton
++                            onPressed: mouse => mouse.accepted = true
++                            onClicked: mouse => {
++                                if (barPiece.modelData === "passkeys" && !IrisState.edit)
++                                    root.activatePiece(barPiece.modelData, barPiece)
++                            }
++                        }
+                         IrisBubbleGrip {
+                             id: pieceGrip
+                             anchors.fill: parent
+@@ -2958,6 +2978,12 @@ Item {
+                                 root.activatePiece(barPiece.modelData, barPiece)
+                             }
+                         }
++                        StyledToolTip {
++                            visible: !barPiece.strip
++                            text: IrisPieces.tooltipOf(barPiece.modelData)
++                            position: root.vertical ? (root.rightEdge ? "left" : "right") : (root.bottomEdge ? "top" : "bottom")
++                            extraVisibleCondition: pieceHover.hovered && !pieceGrip.pressed && !IrisState.edit
++                        }
+                         WheelHandler {
+                             enabled: barPiece.modelData === "sound" || barPiece.modelData === "mic"
+                             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+diff --git a/modules/iris/bar/island/IslandBarZones.qml b/modules/iris/bar/island/IslandBarZones.qml
+index 7a5190ad..b4e04d70 100644
+--- a/modules/iris/bar/island/IslandBarZones.qml
++++ b/modules/iris/bar/island/IslandBarZones.qml
+@@ -792,6 +792,11 @@ Item {
+                 pressed: pieceTap.pressed
+             }
+             HoverHandler { id: pieceHover; enabled: !zones.arranging; cursorShape: Qt.PointingHandCursor }
++            StyledToolTip {
++                text: IrisPieces.tooltipOf(piece.kind)
++                position: zones.vertical ? (zones.island.rightEdge ? "left" : "right") : (zones.bottomEdge ? "top" : "bottom")
++                extraVisibleCondition: pieceHover.hovered && !pieceTap.pressed && !zones.arranging && !IrisState.edit
++            }
+             TapHandler {
+                 id: pieceTap
+                 onTapped: {
 diff --git a/modules/iris/components/IrisBubbleFace.qml b/modules/iris/components/IrisBubbleFace.qml
-index 86b90c7..bca32d8 100644
+index 86b90c71..52ae9fef 100644
 --- a/modules/iris/components/IrisBubbleFace.qml
 +++ b/modules/iris/components/IrisBubbleFace.qml
 @@ -273,7 +273,7 @@ Item {
@@ -36,47 +103,98 @@ index 86b90c7..bca32d8 100644
                  weather: weatherBody, calendar: calendarBody, clock: clockBody, battery: batteryBody, focus: focusBody,
                  network: networkBody, bluetooth: bluetoothBody, vitals: vitalsBody, workspaces: workspacesBody,
                  updates: updatesBody, visualizer: visualizerBody, vpn: vpnBody, shellUpdate: shellUpdateBody,
-@@ -491,6 +491,19 @@ Item {
+@@ -491,6 +491,33 @@ Item {
                  }
              }
          }
 +        Component {
 +            id: passkeysBody
 +            Item {
++                Rectangle {
++                    visible: root.kind === "passkeys" && !root.tinted
++                    anchors.fill: parent
++                    anchors.margins: 2 * root.d + root.platedInset * 0.5
++                    radius: Math.min(width, height) / 2
++                    color: ColorUtils.applyAlpha(IrisStyle.accent, root.pressed ? 0.24 : root.hovered ? 0.16 : 0.08)
++                    border.width: root.hovered || root.pressed ? 1.25 : 0.85
++                    border.color: ColorUtils.applyAlpha(IrisStyle.accent, root.pressed ? 0.85 : root.hovered ? 0.68 : 0.28)
++                    Behavior on color { ColorAnimation { duration: IrisStyle.duration(150); easing.type: IrisStyle.feedbackEasing } }
++                    Behavior on border.color { ColorAnimation { duration: IrisStyle.duration(150); easing.type: IrisStyle.feedbackEasing } }
++                }
 +                Glyph {
 +                    visible: root.kind === "passkeys"
 +                    anchors.centerIn: parent
 +                    text: IrisPieces.glyphOf("passkeys", "")
-+                    fill: 0
-+                    iconSize: 19 * root.d
-+                    color: IrisStyle.accent
++                    fill: root.hovered || root.pressed ? 1 : 0
++                    animateFill: true
++                    iconSize: 18 * root.d
++                    color: root.tinted ? root.ink : IrisStyle.accent
++                    scale: root.pressed ? 0.92 : root.hovered ? 1.05 : 1.0
++                    Behavior on scale { NumberAnimation { duration: IrisStyle.duration(150); easing.type: IrisStyle.feedbackEasing } }
 +                }
 +            }
 +        }
          Component {
              id: toolsBody
              Item {
-@@ -1205,6 +1218,7 @@ Item {
+@@ -1205,6 +1232,7 @@ Item {
  
      Accessible.role: Accessible.Button
      Accessible.name: root.kind === "controls" ? Translation.tr("Quick controls")
-+        : root.kind === "passkeys" ? Translation.tr("Passkeys & Vault")
++        : root.kind === "passkeys" ? Translation.tr("HP-OS Passkeys & Vault")
          : root.kind === "notifications" ? Translation.tr("Notifications")
          : root.kind === "tray" ? Translation.tr("Tray")
          : root.kind === "trayApp" ? String(root.trayItem?.tooltipTitle || root.trayItem?.title || root.trayItem?.id || "")
 diff --git a/modules/iris/pieces/IrisPieces.qml b/modules/iris/pieces/IrisPieces.qml
-index 6c5b6f9..b3708fb 100644
+index 6c5b6f9f..e80331df 100644
 --- a/modules/iris/pieces/IrisPieces.qml
 +++ b/modules/iris/pieces/IrisPieces.qml
 @@ -49,6 +49,7 @@ QtObject {
          { id: "weather", label: "Weather", description: "The sky now; its card holds the details.", card: true },
          { id: "notifications", label: "Notifications", description: "A count of unread notifications; its card lists them.", card: true },
          { id: "controls", label: "Controls", description: "Opens the Control Center out of the bubble.", card: false },
-+        { id: "passkeys", label: "Passkeys", description: "HP-OS unattended passkeys, TPM 2.0 wallet auto-open, and Escape Valve.", card: false },
++        { id: "passkeys", label: "HP-OS Passkeys & Vault", description: "Opens the HP-OS Passkeys, Sealing & Vault Control Center.", card: false },
          { id: "sound", label: "Sound", description: "Volume as a ring; scroll to change it.", card: true },
          { id: "mic", label: "Microphone", description: "Mic level as a ring; scroll to change it.", card: true },
          { id: "tools", label: "Timers", description: "Countdown presets, Focus and the stopwatch.", card: true },
-@@ -265,7 +266,7 @@ QtObject {
+@@ -233,9 +234,36 @@ QtObject {
+     // What a piece needs from outside iNiR, as one line for the moment its
+     // backend is missing: the capability stays visible without its tool.
+     readonly property var dependencyHints: ({ watching: "Install ani-cli to search and watch anime from here." })
++    function tooltipOf(kind: string): string {
++        const base = root.barKind(kind)
++        if (base === "passkeys") return HposTokens.tr("HP-OS Passkeys & Vault", "HP-OS 通行密钥与密钥库")
++        if (base === "controls") return HposTokens.tr("Control Center", "控制中心")
++        if (base === "network") return HposTokens.tr("Network", "网络")
++        if (base === "sound") return HposTokens.tr("Sound", "声音")
++        return Translation.tr(root.barLabel(base))
++    }
++    function openPasskeysCenter(): void {
++        GlobalStates.controlPanelOpen = false
++        GlobalStates.searchOpen = false
++        IrisState.bubbleCard = null
++        IrisState.controlPickerRequest = ""
++        const existing = (NiriService.windows ?? []).find(win => {
++            const title = String(win?.title ?? "")
++            const appId = String(win?.app_id ?? "").toLowerCase()
++            return title.includes("Passkeys & Vault Control Center")
++                || appId === "hp-os-auth-center"
++                || appId.includes("hpos-auth-center")
++        })
++        if (existing && CompositorService.isNiri && existing.id !== undefined) {
++            NiriService.focusWindow(existing.id)
++            return
++        }
++        ShellExec.execDetachedArgs(["hp-os-auth-center"])
++    }
+     // A tap on a bubble that only does one thing: true when it did it.
+     function act(kind: string, screenName: string): bool {
+         if (kind === "awake") Idle.toggleInhibit()
++        else if (kind === "passkeys") root.openPasskeysCenter()
+         else if (kind === "nightLight") Hyprsunset.toggle()
+         else if (kind === "capture") ShellExec.ipc("region", "screenshot")
+         else if (kind === "keyboard") NiriService.switchLayout()
+@@ -265,7 +293,7 @@ QtObject {
      // accent, so a bar reads by group and never as one colour per piece.
      readonly property var barGroups: [
          { id: "place", label: "Time and place", tone: 0, kinds: ["island", "workspaces", "window", "time", "clock", "calendar", "weather", "divider", "leftPanel", "rightPanel"] },
@@ -85,7 +203,7 @@ index 6c5b6f9..b3708fb 100644
              "battery", "keyboard", "vitals", "updates", "shellUpdate", "traffic"] },
          { id: "tools", label: "Media and tools", tone: 1, kinds: ["media", "visualizer", "tray", "tools", "focus", "awake", "nightLight",
              "capture", "wallpaper", "power", "anime", "watching", "dockApps"] }
-@@ -296,7 +297,7 @@ QtObject {
+@@ -296,7 +324,7 @@ QtObject {
      // The glyph that names a piece in a list (Edit Mode's library, the bar's arrangement): the one chosen for it, else
      // its own. A list keeps it still; the bar's face may turn with the piece's state.
      readonly property var listGlyphs: ({ divider: "horizontal_distribute", leftPanel: "left_panel_open", rightPanel: "right_panel_open", traffic: "network_check", dockApps: "apps", island: "pill", window: "select_window", time: "nest_clock_farsight_digital",
@@ -94,7 +212,7 @@ index 6c5b6f9..b3708fb 100644
          media: "play_circle", visualizer: "graphic_eq", tray: "widgets", calendar: "calendar_month", clock: "schedule",
          battery: "battery_full", focus: "bedtime", awake: "coffee", nightLight: "nightlight", capture: "screenshot_region",
          keyboard: "keyboard", wallpaper: "wallpaper", power: "power_settings_new", network: "wifi", bluetooth: "bluetooth",
-@@ -315,11 +316,12 @@ QtObject {
+@@ -315,11 +343,12 @@ QtObject {
      // Pieces whose resting face is a glyph, so it can be chosen. Pieces that draw a
      // figure, a ring or a count (clock, battery, sound, network strength…) are left
      // out: their face carries state, not an affordance.
@@ -108,9 +226,11 @@ index 6c5b6f9..b3708fb 100644
          if (kind === "tools") return "timer"
          if (kind === "focus") return "bedtime"
          if (kind === "notifications") return "notifications"
+diff --git a/modules/iris/settings/IrisOptions.qml b/modules/iris/settings/IrisOptions.qml
+index 6cdbcce9..e7c6d06b 100644
 --- a/modules/iris/settings/IrisOptions.qml
 +++ b/modules/iris/settings/IrisOptions.qml
-@@ -1324,6 +1324,8 @@ Singleton {
+@@ -1324,6 +1324,8 @@ QtObject {
              glyphs: ["power_settings_new", "logout", "lock", "restart_alt", "mode_off_on", "settings_power"] },
          controls: { description: "The face of the Control Center's bubble.",
              glyphs: ["tune", "settings", "wifi", "toggle_on", "dashboard", "apps", "equalizer", "more_horiz"] },
@@ -119,3 +239,22 @@ index 6c5b6f9..b3708fb 100644
          tools: { description: "Shown while no timer runs.",
              glyphs: ["timer", "hourglass_empty", "alarm", "schedule", "av_timer", "timelapse"] },
          focus: { description: "The moon on the Do Not Disturb bubble.",
+diff --git a/modules/iris/stage/IrisStage.qml b/modules/iris/stage/IrisStage.qml
+index 9235101c..ae65f588 100644
+--- a/modules/iris/stage/IrisStage.qml
++++ b/modules/iris/stage/IrisStage.qml
+@@ -1620,12 +1620,14 @@ Item {
+         return IrisPieces.labelOf(root.isExtra(slot) ? slot.slice(6) : slot)
+     }
+     readonly property var openGlyphs: ({ weather: "wb_sunny", notifications: "notifications", controls: "tune",
++        passkeys: "verified_user",
+         sound: "volume_up", mic: "mic", tools: "timer", media: "play_circle", tray: "widgets",
+         timer: "hourglass_top", record: "fiber_manual_record", app: "open_in_new",
+         network: "wifi", bluetooth: "bluetooth", vitals: "monitoring", workspaces: "grid_view",
+         updates: "deployed_code_update" })
+     function openText(kind: string, slot: string): string {
+         if (kind === "controls") return Translation.tr("Open Control Center")
++        if (kind === "passkeys") return Translation.tr("Open HP-OS Passkeys & Vault")
+         if (kind === "notifications") return Translation.tr("Open notifications")
+         if (kind === "media") return Translation.tr("Open the player")
+         if (kind === "workspaces") return String(root.optionsFor(slot)?.opens ?? "card") === "card"
