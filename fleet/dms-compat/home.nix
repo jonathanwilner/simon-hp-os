@@ -8,8 +8,10 @@ let
   launcher = pkgs.writeShellScript "dms-hp-cde-run" (builtins.replaceStrings
     [ "chmod -R u+w \"$stage\"" ]
     [ ''chmod -R u+w "$stage"
-if ! "$DMS_CDE_PYTHON" ${./disable-osd.py} "$stage"; then
-  echo 'DMS OSD suppression failed for this revision; preserving lock-screen availability.' >&2
+if [[ "''${XDG_SESSION_DESKTOP:-}" == "hp-os" || "''${XDG_CURRENT_DESKTOP:-}" == *"HP-OS"* ]]; then
+  if ! "$DMS_CDE_PYTHON" ${./disable-osd.py} "$stage"; then
+    echo 'DMS OSD suppression failed for this revision; preserving lock-screen availability.' >&2
+  fi
 fi'' ]
     (builtins.readFile ../../goran/desktop/hp-cde-lockscreen/run.sh));
 in {

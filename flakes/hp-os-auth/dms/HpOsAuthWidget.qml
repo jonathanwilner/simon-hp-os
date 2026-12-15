@@ -9,9 +9,9 @@ import qs.Modules.Plugins
 PluginComponent {
     id: root
 
-    property string authBin: pluginData.authBin || "/run/current-system/sw/bin/hp-os-auth"
-    property string escapeBin: pluginData.escapeBin || "/run/current-system/sw/bin/hp-os-auth-escape"
-    property string centerBin: pluginData.centerBin || "/run/current-system/sw/bin/hp-os-auth-center"
+    property string authBin: pluginData.authBin || "hp-os-auth"
+    property string escapeBin: pluginData.escapeBin || "hp-os-auth-escape"
+    property string centerBin: pluginData.centerBin || "hp-os-auth-center"
 
     property bool escaped: false
     property bool busy: false

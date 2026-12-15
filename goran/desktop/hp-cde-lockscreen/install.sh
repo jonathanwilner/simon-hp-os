@@ -37,7 +37,9 @@ trap 'rm -rf "$candidate"' EXIT
 cp -rL "$source_dir"/. "$candidate"/
 chmod -R u+w "$candidate"
 "$python_bin" "$origin/dms-wifi-scan.py" "$candidate"
-"$python_bin" "$origin/dms-hp-cde-lock.py" "$candidate" "$origin/hp-vue-banner.png" "$origin/CdeFrame.qml"
+if ! "$python_bin" "$origin/dms-hp-cde-lock.py" "$candidate" "$origin/hp-vue-banner.png" "$origin/CdeFrame.qml"; then
+  echo 'HP CDE visuals do not support this DMS revision; installing Wi-Fi scan fix with original lock screen.' >&2
+fi
 mkdir -p "$unit_dir" "$backup"
 if [[ -d "$assets" ]]; then cp -rL "$assets" "$backup/assets"; fi
 for name in 50-hp-cde-lockscreen.conf 90-hp-cde-lockscreen.conf; do
@@ -49,9 +51,13 @@ for name in dms-hp-cde-lock.py dms-wifi-scan.py CdeFrame.qml hp-vue-banner.png; 
   rm -f "$assets/$name"
   install -m 0644 "$origin/$name" "$assets/$name"
 done
-rm -f "$assets/run"
-{ printf '#!%s\n' "$(command -v bash)"; tail -n +2 "$origin/run.sh"; } > "$assets/run"
-chmod 0755 "$assets/run"
+# Home Manager may provide the fleet launcher with shared compatibility fixes.
+# Keep that declaration during a scoped visual refresh.
+if [[ ! -L "$assets/run" || ! -x "$assets/run" ]]; then
+  rm -f "$assets/run"
+  { printf '#!%s\n' "$(command -v bash)"; tail -n +2 "$origin/run.sh"; } > "$assets/run"
+  chmod 0755 "$assets/run"
+fi
 rm -f "$unit_dir/90-hp-cde-lockscreen.conf"
 cat > "$unit_dir/90-hp-cde-lockscreen.conf" <<CONF
 [Service]

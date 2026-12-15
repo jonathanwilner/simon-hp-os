@@ -11,7 +11,9 @@ stage=$(mktemp -d "$cache/staging.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 cp -rL "$DMS_CDE_SOURCE"/. "$stage"/
 chmod -R u+w "$stage"
-"$DMS_CDE_PYTHON" "$assets/dms-wifi-scan.py" "$stage"
+if ! "$DMS_CDE_PYTHON" "$assets/dms-wifi-scan.py" "$stage"; then
+  echo 'DMS Wi-Fi scan timer patch does not support this DMS revision; preserving shell startup.' >&2
+fi
 if ! "$DMS_CDE_PYTHON" "$assets/dms-hp-cde-lock.py" "$stage" "$assets/hp-vue-banner.png" "$assets/CdeFrame.qml"; then
   echo 'HP CDE visuals do not support this DMS revision; keeping original lock screen with Wi-Fi scan fix.' >&2
 fi
