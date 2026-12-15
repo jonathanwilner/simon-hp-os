@@ -30,13 +30,20 @@ DBUS_PROBE_TIMEOUT_S = 1.0
 SECRET_SERVICE_TIMEOUT_S = 1.5
 
 
+def _default_chrome_base_dir() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    return Path(xdg).expanduser() if xdg else (Path.home() / ".config")
+
+
 def default_chrome_config_dir() -> Path:
     """Return the default Google Chrome user configuration directory."""
     override = os.environ.get("HPOS_CHROME_CONFIG_DIR")
     if override:
         return Path(override).expanduser()
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(xdg).expanduser() if xdg else (Path.home() / ".config")
+    base = _default_chrome_base_dir()
+    live_control = base / "google-chrome-live-control"
+    if live_control.is_dir():
+        return live_control
     return base / "google-chrome"
 
 
@@ -488,6 +495,9 @@ class VaultChain:
         cmd_runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
         openssl_bin: str | None = None,
     ) -> None:
+        self._explicit_chrome_config_dir = chrome_config_dir is not None or bool(
+            os.environ.get("HPOS_CHROME_CONFIG_DIR")
+        )
         self.chrome_config_dir = (
             Path(chrome_config_dir).expanduser()
             if chrome_config_dir is not None
@@ -506,24 +516,37 @@ class VaultChain:
         self.openssl_bin = openssl_bin
         self._handle_registry: dict[str, dict[str, Any]] = {}
 
-    def _iter_chrome_login_dbs(self) -> list[Path]:
-        if not self.chrome_config_dir.is_dir():
-            return []
-        profile_dirs: list[Path] = []
-        default_dir = self.chrome_config_dir / "Default"
-        if default_dir.is_dir():
-            profile_dirs.append(default_dir)
-        for p in sorted(self.chrome_config_dir.glob("Profile *")):
-            if p.is_dir():
-                profile_dirs.append(p)
+    def _chrome_config_roots(self) -> list[Path]:
+        if self._explicit_chrome_config_dir:
+            return [self.chrome_config_dir] if self.chrome_config_dir.is_dir() else []
+        base = _default_chrome_base_dir()
+        roots: list[Path] = []
+        for name in ("google-chrome-live-control", "google-chrome"):
+            candidate = base / name
+            if candidate.is_dir() and candidate not in roots:
+                roots.append(candidate)
+        return roots
 
-        dbs: list[Path] = []
-        for prof in profile_dirs:
-            for db_name in ("Login Data", "Login Data For Account"):
-                candidate = prof / db_name
-                if candidate.is_file():
-                    dbs.append(candidate)
+    def _iter_chrome_login_dbs_with_roots(self) -> list[tuple[Path, Path]]:
+        dbs: list[tuple[Path, Path]] = []
+        for root_dir in self._chrome_config_roots():
+            profile_dirs: list[Path] = []
+            default_dir = root_dir / "Default"
+            if default_dir.is_dir():
+                profile_dirs.append(default_dir)
+            for p in sorted(root_dir.glob("Profile *")):
+                if p.is_dir():
+                    profile_dirs.append(p)
+
+            for prof in profile_dirs:
+                for db_name in ("Login Data", "Login Data For Account"):
+                    candidate = prof / db_name
+                    if candidate.is_file():
+                        dbs.append((root_dir, candidate))
         return dbs
+
+    def _iter_chrome_login_dbs(self) -> list[Path]:
+        return [db_path for _root_dir, db_path in self._iter_chrome_login_dbs_with_roots()]
 
     @staticmethod
     def _make_opaque_id(*parts: str) -> str:
@@ -536,7 +559,7 @@ class VaultChain:
         username: str | None = None,
     ) -> list[dict[str, Any]]:
         matches: list[tuple[tuple[int, int, int], dict[str, Any]]] = []
-        for db_index, db_path in enumerate(self._iter_chrome_login_dbs()):
+        for db_index, (chrome_root, db_path) in enumerate(self._iter_chrome_login_dbs_with_roots()):
             tmp_db: Path | None = None
             cleanup_paths: list[Path] = []
             conn: sqlite3.Connection | None = None
@@ -590,7 +613,7 @@ class VaultChain:
                         else:
                             continue
 
-                    rel_db = db_path.relative_to(self.chrome_config_dir).as_posix()
+                    rel_db = db_path.relative_to(chrome_root).as_posix()
                     opaque_id = self._make_opaque_id(
                         "chrome-sqlite",
                         rel_db,
@@ -1084,7 +1107,7 @@ class VaultChain:
             "chromeCount": chrome_logins,
             "passEntryCount": pass_entries,
             "passCount": pass_entries,
-            "chromeAvailable": self.chrome_config_dir.is_dir(),
+            "chromeAvailable": bool(self._chrome_config_roots()),
             "passAvailable": self.pass_dir.is_dir(),
             "escaped": escape_state["escaped"],
         }

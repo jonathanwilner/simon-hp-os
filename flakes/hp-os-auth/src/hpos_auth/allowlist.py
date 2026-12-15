@@ -67,7 +67,7 @@ def default_audit_path() -> Path:
 
 
 DEFAULT_RULES: list[dict[str, Any]] = [
-    # HP (3)
+    # HP (4)
     {
         "domain": "hp.com",
         "group": "HP",
@@ -84,6 +84,13 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     },
     {
         "domain": "hpconsumertests.com",
+        "group": "HP",
+        "includeSubdomains": True,
+        "enabled": True,
+        "allowRegistration": False,
+    },
+    {
+        "domain": "pingone.com",
         "group": "HP",
         "includeSubdomains": True,
         "enabled": True,
@@ -325,7 +332,7 @@ def set_unattended_enabled(enabled: bool, *, path: Path | None = None) -> dict[s
 
 
 def reset_defaults(*, keep_custom: bool = False, path: Path | None = None) -> dict[str, Any]:
-    """Reset allowlist.json to the 12 default HP/Microsoft/Google rules (optionally preserving custom rules)."""
+    """Reset allowlist.json to the 13 default HP/Microsoft/Google rules (optionally preserving custom rules)."""
     default_domains = {r["domain"] for r in DEFAULT_RULES}
     rules = copy.deepcopy(DEFAULT_RULES)
     if keep_custom:

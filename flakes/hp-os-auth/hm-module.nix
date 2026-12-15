@@ -77,7 +77,7 @@ in
     integratePassless = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Wire PASSLESS_ALLOWLIST_FILE and escape-valve Unit conditions into passless.service when services.passless.enable is active.";
+      description = "Wire PASSLESS_ALLOWLIST_FILE into passless.service when services.passless.enable is active.";
     };
 
     initialAllowlistJson = lib.mkOption {
@@ -170,22 +170,6 @@ in
             (lib.optionalAttrs (options.services.passless ? allowlistFile) {
               services.passless.allowlistFile = lib.mkDefault allowlistPath;
             })
-            (
-              if (options.services.passless ? escapeCheck) then
-                {
-                  services.passless.escapeCheck = lib.mkDefault true;
-                }
-              else
-                {
-                  systemd.user.services.passless.Unit = {
-                    ConditionKernelCommandLine = lib.mkDefault "!hpos.auth=off";
-                    ConditionPathExists = [
-                      "!/var/lib/hpos-auth/DISABLED"
-                      "!%h/.config/hpos-auth/DISABLED"
-                    ];
-                  };
-                }
-            )
           ]
         )
       ))

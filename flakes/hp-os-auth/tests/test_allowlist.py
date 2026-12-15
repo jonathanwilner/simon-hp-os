@@ -46,8 +46,8 @@ class AllowlistAndAuditTests(unittest.TestCase):
         self._env.stop()
         self._tmp.cleanup()
 
-    def test_twelve_default_rules_seeded_with_mode_0600(self) -> None:
-        self.assertEqual(len(DEFAULT_RULES), 12)
+    def test_thirteen_default_rules_seeded_with_mode_0600(self) -> None:
+        self.assertEqual(len(DEFAULT_RULES), 13)
         allowlist_path = self.cfg_dir / "allowlist.json"
         self.assertFalse(allowlist_path.exists())
 
@@ -57,7 +57,7 @@ class AllowlistAndAuditTests(unittest.TestCase):
         self.assertEqual(mode, 0o600)
 
         rules = data["rules"]
-        self.assertEqual(len(rules), 12)
+        self.assertEqual(len(rules), 13)
         by_group: dict[str, set[str]] = {"HP": set(), "Microsoft": set(), "Google": set()}
         for rule in rules:
             by_group[rule["group"]].add(rule["domain"])
@@ -65,7 +65,10 @@ class AllowlistAndAuditTests(unittest.TestCase):
             self.assertTrue(rule["enabled"])
             self.assertFalse(rule["allowRegistration"])
 
-        self.assertEqual(by_group["HP"], {"hp.com", "hpe.com", "hpconsumertests.com"})
+        self.assertEqual(
+            by_group["HP"],
+            {"hp.com", "hpe.com", "hpconsumertests.com", "pingone.com"},
+        )
         self.assertEqual(
             by_group["Microsoft"],
             {
@@ -90,7 +93,7 @@ class AllowlistAndAuditTests(unittest.TestCase):
         domains = {r["domain"] for r in reloaded["rules"]}
         self.assertIn("internal.hp-lab.io", domains)
         self.assertNotIn("youtube.com", domains)
-        self.assertEqual(len(domains), 12)
+        self.assertEqual(len(domains), 13)
 
     def test_normalize_domain_valid_and_invalid_inputs(self) -> None:
         self.assertEqual(normalize_domain("  *.HP.com. "), ("hp.com", True))
@@ -111,6 +114,7 @@ class AllowlistAndAuditTests(unittest.TestCase):
             ("login.hp.com", "hp.com", "HP"),
             ("sso.auth.hpe.com", "hpe.com", "HP"),
             ("portal.hpconsumertests.com", "hpconsumertests.com", "HP"),
+            ("auth.pingone.com", "pingone.com", "HP"),
             ("login.microsoftonline.com", "microsoftonline.com", "Microsoft"),
             ("my.sharepoint.com", "sharepoint.com", "Microsoft"),
             ("accounts.google.com", "google.com", "Google"),

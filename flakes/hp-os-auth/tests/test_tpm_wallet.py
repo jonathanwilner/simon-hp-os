@@ -253,6 +253,73 @@ class TpmWalletTests(unittest.TestCase):
                 rc_strict = main_auth(["unlock-wallet", "--strict"])
             self.assertEqual(rc_strict, 1)
 
+    def test_gnome_keyring_pam_unlocked_detection_without_ksecretd(self) -> None:
+        mock_tpm = InMemoryMockTpmBackend(owner_seed=b"goran-gnome-keyring-seed")
+        collection_locked = {"locked": False}
+
+        def fake_gnome_dbus_runner(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[bytes]:
+            if "NameHasOwner" in cmd:
+                bus_name = cmd[-1]
+                if bus_name in ("org.freedesktop.secrets", "org.gnome.keyring"):
+                    return subprocess.CompletedProcess(cmd, 0, b"b true\n", b"")
+                return subprocess.CompletedProcess(cmd, 0, b"b false\n", b"")
+            if "get-property" in cmd and "Locked" in cmd:
+                obj_path = cmd[4]
+                # On Ubuntu/GNOME, /collection/kdewallet is absent; /collection/login is unlocked by GDM PAM
+                if obj_path == "/org/freedesktop/secrets/collection/kdewallet":
+                    return subprocess.CompletedProcess(cmd, 1, b"", b"UnknownObject")
+                if obj_path == "/org/freedesktop/secrets/collection/login":
+                    val = b"b true\n" if collection_locked["locked"] else b"b false\n"
+                    return subprocess.CompletedProcess(cmd, 0, val, b"")
+            return subprocess.CompletedProcess(cmd, 1, b"", b"")
+
+        with mock.patch("hpos_auth.tpm_wallet.shutil.which", return_value=None):
+            mgr = TpmWalletManager(
+                state_dir=self.state_dir,
+                config_dir=self.cfg_dir,
+                salt_path=self.salt_path,
+                audit_path=self.audit_path,
+                backend=mock_tpm,
+                system_flag=self.sys_flag,
+                cmdline_path=self.cmdline,
+                cmd_runner=fake_gnome_dbus_runner,
+                sleep_fn=lambda _s: None,
+            )
+
+            self.assertEqual(mgr._detect_keyring_backend(), "gnome-keyring")
+            st = mgr.status()
+            self.assertEqual(st["keyringBackend"], "gnome-keyring")
+            self.assertTrue(st["ksecretdActive"])
+            self.assertTrue(st["ksecretdOpen"])
+            self.assertTrue(st["walletOpen"])
+            self.assertFalse(st["enrolled"])
+
+            # Unenrolled + gnome-keyring PAM-unlocked -> reports already_unlocked_by_pam
+            res = mgr.unlock_wallet()
+            self.assertEqual(
+                res,
+                {
+                    "ok": True,
+                    "unlocked": True,
+                    "ksecretdOpen": True,
+                    "keyringBackend": "gnome-keyring",
+                    "skipped": "already_unlocked_by_pam",
+                    "hierarchy": TPM_HIERARCHY,
+                    "bindPcr7": False,
+                },
+            )
+
+            # If gnome-keyring login collection is locked and unenrolled -> reports not_enrolled
+            collection_locked["locked"] = True
+            st_locked = mgr.status()
+            self.assertEqual(st_locked["keyringBackend"], "gnome-keyring")
+            self.assertTrue(st_locked["ksecretdActive"])
+            self.assertFalse(st_locked["walletOpen"])
+            self.assertEqual(
+                mgr.unlock_wallet(),
+                {"ok": True, "unlocked": False, "skipped": "not_enrolled"},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

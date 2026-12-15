@@ -24,6 +24,7 @@ from hpos_auth.vault import (
     _get_chrome_safe_storage_secret,
     _session_bus_env_for_service,
     decrypt_chromium_v11,
+    default_chrome_config_dir,
     derive_chromium_aes_key,
     encrypt_chromium_v11,
 )
@@ -494,6 +495,123 @@ class VaultChainTests(unittest.TestCase):
                 0,
                 live_res.stderr.decode("utf-8", errors="replace"),
             )
+
+    def test_google_chrome_live_control_autodetect_and_multidir_fallback(self) -> None:
+        xdg_cfg = self.root / "xdg_config"
+        std_chrome = xdg_cfg / "google-chrome"
+        live_chrome = xdg_cfg / "google-chrome-live-control"
+        override_chrome = self.root / "explicit-chrome"
+        safe_secret = b"GoranGnomeKeyringSecretKey1"
+
+        clean_env = {k: v for k, v in os.environ.items() if k != "HPOS_CHROME_CONFIG_DIR"}
+        clean_env["XDG_CONFIG_HOME"] = str(xdg_cfg)
+
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            # Before google-chrome-live-control exists -> falls back to google-chrome
+            self.assertEqual(default_chrome_config_dir(), std_chrome)
+
+            # Once google-chrome-live-control exists -> preferred automatically
+            live_chrome.mkdir(parents=True, exist_ok=True)
+            self.assertEqual(default_chrome_config_dir(), live_chrome)
+
+            # Explicit HPOS_CHROME_CONFIG_DIR env override still wins first
+            with mock.patch.dict(os.environ, {"HPOS_CHROME_CONFIG_DIR": str(override_chrome)}):
+                self.assertEqual(default_chrome_config_dir(), override_chrome)
+
+            # Populate logins in BOTH google-chrome-live-control (primary) and google-chrome (secondary)
+            hp_live_blob = encrypt_chromium_v11("HpLiveControlSecret!", safe_secret, db_meta_version=43, domain="hp.com")
+            hp_old_blob = encrypt_chromium_v11("HpOldStandardSecret!", safe_secret, db_meta_version=43, domain="hp.com")
+            gh_std_blob = encrypt_chromium_v11("GithubStandardSecret!", safe_secret, db_meta_version=43, domain="github.com")
+
+            _create_chrome_login_db(
+                live_chrome / "Default" / "Login Data",
+                meta_version=43,
+                rows=[
+                    ("https://hp.com/login", "https://hp.com/", "jonathan@hp.com", hp_live_blob, 0),
+                ],
+            )
+            _create_chrome_login_db(
+                std_chrome / "Default" / "Login Data",
+                meta_version=43,
+                rows=[
+                    ("https://hp.com/login", "https://hp.com/", "jonathan@hp.com", hp_old_blob, 0),
+                    ("https://github.com/login", "https://github.com/", "jonathanwilner", gh_std_blob, 0),
+                ],
+            )
+
+            def fake_runner(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[bytes]:
+                if "NameHasOwner" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, b"b true\n", b"")
+                if cmd[:2] == ["secret-tool", "lookup"] and "chrome_libsecret_os_crypt_password_v2" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, safe_secret, b"")
+                if cmd[:3] == ["busctl", "--user", "get-property"]:
+                    return subprocess.CompletedProcess(cmd, 0, b"b false\n", b"")
+                return subprocess.CompletedProcess(cmd, 1, b"", b"")
+
+            auto_vault = VaultChain(
+                pass_dir=self.pass_dir,
+                config_dir=self.cfg_dir,
+                audit_path=self.audit_path,
+                system_flag=self.sys_flag,
+                cmdline_path=self.cmdline,
+                cmd_runner=fake_runner,
+            )
+            self.assertEqual(auto_vault.chrome_config_dir, live_chrome)
+            st = auto_vault.status()
+            self.assertTrue(st["chromeAvailable"])
+            self.assertEqual(st["chromeLoginCount"], 3)
+
+            # 1. Domain in both dirs prefers google-chrome-live-control first
+            hp_lookup = auto_vault.lookup("hp.com")
+            self.assertTrue(hp_lookup["found"])
+            hp_resolved = VaultChain(
+                pass_dir=self.pass_dir,
+                config_dir=self.cfg_dir,
+                audit_path=self.audit_path,
+                system_flag=self.sys_flag,
+                cmdline_path=self.cmdline,
+                cmd_runner=fake_runner,
+            ).resolve_secret_for_verified_origin(hp_lookup["handle"], "https://login.hp.com/")
+            self.assertEqual(hp_resolved["secret"], "HpLiveControlSecret!")
+
+            # 2. Domain only in standard google-chrome dir is seamlessly found via multi-dir scan
+            gh_lookup = auto_vault.lookup("github.com")
+            self.assertTrue(gh_lookup["found"])
+            gh_resolved = VaultChain(
+                pass_dir=self.pass_dir,
+                config_dir=self.cfg_dir,
+                audit_path=self.audit_path,
+                system_flag=self.sys_flag,
+                cmdline_path=self.cmdline,
+                cmd_runner=fake_runner,
+            ).resolve_secret_for_verified_origin(gh_lookup["handle"], "https://github.com/session")
+            self.assertEqual(gh_resolved["secret"], "GithubStandardSecret!")
+
+            # 3. Explicit chrome_config_dir scans ONLY that directory
+            explicit_vault = VaultChain(
+                chrome_config_dir=live_chrome,
+                pass_dir=self.pass_dir,
+                config_dir=self.cfg_dir,
+                audit_path=self.audit_path,
+                system_flag=self.sys_flag,
+                cmdline_path=self.cmdline,
+                cmd_runner=fake_runner,
+            )
+            self.assertEqual(explicit_vault.status()["chromeLoginCount"], 1)
+            self.assertFalse(explicit_vault.lookup("github.com")["found"])
+
+            # 4. HPOS_CHROME_CONFIG_DIR env override also scans ONLY that directory
+            with mock.patch.dict(os.environ, {"HPOS_CHROME_CONFIG_DIR": str(live_chrome)}):
+                env_vault = VaultChain(
+                    pass_dir=self.pass_dir,
+                    config_dir=self.cfg_dir,
+                    audit_path=self.audit_path,
+                    system_flag=self.sys_flag,
+                    cmdline_path=self.cmdline,
+                    cmd_runner=fake_runner,
+                )
+                self.assertEqual(env_vault.status()["chromeLoginCount"], 1)
+                self.assertFalse(env_vault.lookup("github.com")["found"])
 
 
 if __name__ == "__main__":

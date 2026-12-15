@@ -21,7 +21,7 @@ The Control Center provides five panels:
 
 1. **Unattended Passkey Allowlist Manager:**
    - Toggle **Unattended Passkey Sign-In** globally or per domain.
-   - Pre-seeded with 12 default relying-party domains across **HP** (`hp.com`, `hpe.com`, `hpconsumertests.com`), **Microsoft** (`microsoft.com`, `microsoftonline.com`, `live.com`, `office.com`, `microsoft365.com`, `sharepoint.com`), and **Google** (`google.com`, `gmail.com`, `youtube.com`).
+   - Pre-seeded with 13 default relying-party domains across **HP** (`hp.com`, `hpe.com`, `hpconsumertests.com`, `pingone.com`), **Microsoft** (`microsoft.com`, `microsoftonline.com`, `live.com`, `office.com`, `microsoft365.com`, `sharepoint.com`), and **Google** (`google.com`, `gmail.com`, `youtube.com`).
    - Add custom domains (for example `workday.com`) with optional `*.subdomains` matching.
    - Use **Dry-Run RP Policy Tester** to verify whether a relying party (such as `login.ext.hp.com`) auto-approves or prompts. Passkey registration (`MakeCredential`) always prompts unless explicitly enabled per rule.
 2. **TPM 2.0 Auto-Open (`ksecretd` / KWallet):**

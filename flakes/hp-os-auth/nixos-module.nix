@@ -69,6 +69,13 @@ let
       allowRegistration = false;
     }
     {
+      domain = "pingone.com";
+      group = "HP";
+      includeSubdomains = true;
+      enabled = true;
+      allowRegistration = false;
+    }
+    {
       domain = "microsoft.com";
       group = "Microsoft";
       includeSubdomains = true;

@@ -12,7 +12,7 @@
     dms-plugin-registry = { url = "github:AvengeMedia/dms-plugin-registry"; inputs.nixpkgs.follows = "nixpkgs"; };
     xwayland-satellite = { url = "github:Supreeeme/xwayland-satellite/8d135d3b2854b30fd01ea6cd6c27e523dd50a839"; inputs.nixpkgs.follows = "nixpkgs"; };
     hp-os-auth = { url = "path:./flakes/hp-os-auth"; inputs.nixpkgs.follows = "nixpkgs"; };
-    passless = { url = "github:jonathanwilner/passless/e2652eb97394f121f3f07e6f327a93c1b7b28d13"; };
+    passless = { url = "github:jonathanwilner/passless/1b22f9658e6d95e5f542f397c564f3ca08d4cd2c"; };
   };
   outputs = { self, debug-tools, owly, nixpkgs, home-manager, hp-os, codex-fleet, ghostty-upstream, dank-material-shell, dms-plugin-registry, xwayland-satellite, hp-os-auth, passless, ... }:
     let

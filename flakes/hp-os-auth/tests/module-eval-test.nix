@@ -147,6 +147,7 @@ let
     assert builtins.elem "uhid" validEval.config.boot.kernelModules;
     assert validEval.config.security.tpm2.enable;
     assert validEval.config.environment.sessionVariables.PASSLESS_ALLOWLIST_FILE == "/home/jonathan/.config/hpos-auth/allowlist.json";
+    assert lib.hasInfix "pingone.com" validEval.config.environment.etc."hpos-auth/default-allowlist.json".text;
     assert validEval.config.environment.sessionVariables.HPOS_AUTH_TPM_HIERARCHY == "ESYS_TR_RH_OWNER";
     assert validEval.config.environment.sessionVariables.HPOS_AUTH_NO_PCR7 == "1";
     assert validEval.config.environment.sessionVariables.HPOS_AUTH_PRIMARY_STORE == "chrome-ksecretd";
@@ -185,11 +186,7 @@ let
     assert unlockSvc.Service.ExecStart == "-${pkg}/bin/hp-os-auth unlock-wallet";
     assert lib.hasInfix "hp-os-auth allowlist ensure-defaults" hmStandaloneEval.config.home.activation.seedHpOsAuthAllowlist.data;
     assert hmWithPasslessEval.config.services.passless.environment.PASSLESS_ALLOWLIST_FILE == "/home/jonathan/.config/hpos-auth/allowlist.json";
-    assert passlessSvc.Unit.ConditionKernelCommandLine == "!hpos.auth=off";
-    assert passlessSvc.Unit.ConditionPathExists == [
-      "!/var/lib/hpos-auth/DISABLED"
-      "!%h/.config/hpos-auth/DISABLED"
-    ];
+    assert !(passlessSvc ? Unit);
     assert builtins.elem "default.target" passlessSvc.Install.WantedBy;
     true;
 in

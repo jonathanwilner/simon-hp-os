@@ -84,6 +84,7 @@ DEFAULT_RULE_SPECS: tuple[tuple[str, str], ...] = (
     ("hp.com", "HP"),
     ("hpe.com", "HP"),
     ("hpconsumertests.com", "HP"),
+    ("pingone.com", "HP"),
     ("microsoft.com", "Microsoft"),
     ("microsoftonline.com", "Microsoft"),
     ("live.com", "Microsoft"),

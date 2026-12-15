@@ -115,6 +115,16 @@ class EscapeValveTests(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         # Activate Escape Valve (`disabled=True`)
+        # passless.service must stay running in prompt-only mode so /dev/uhid remains connected.
+        self.assertNotIn("passless.service", ESCAPE_STOP_USER_UNITS)
+        self.assertEqual(
+            ESCAPE_STOP_USER_UNITS,
+            ("hpos-tpm-wallet-unlock.service", "agent-auth-broker.service"),
+        )
+        self.assertEqual(
+            ESCAPE_START_USER_UNITS,
+            ("passless.service", "hpos-tpm-wallet-unlock.service"),
+        )
         dis_res = set_escape_state(
             True,
             config_dir=self.cfg_dir,
@@ -132,6 +142,7 @@ class EscapeValveTests(unittest.TestCase):
             systemctl_cmds[0],
             ["systemctl", "--user", "stop", *ESCAPE_STOP_USER_UNITS],
         )
+        self.assertNotIn("passless.service", systemctl_cmds[0])
 
         # 1. Unattended passkey allowlist evaluation MUST reject while escaped
         rp_verdict = evaluate_rp_allowlist("login.hp.com", path=self.cfg_dir / "allowlist.json", check_escape=True)

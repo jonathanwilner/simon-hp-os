@@ -526,6 +526,14 @@ class TpmWalletManager:
         """Alias for `clear_wallet_seal` used by the HP-OS Auth GUI control plane."""
         return self.clear_wallet_seal()
 
+    def _detect_keyring_backend(self) -> str:
+        for kde_svc in ("org.kde.ksecretd", "org.kde.kwalletd6"):
+            if _session_bus_env_for_service(kde_svc, cmd_runner=self.cmd_runner)[0]:
+                return "ksecretd"
+        if _session_bus_env_for_service("org.gnome.keyring", cmd_runner=self.cmd_runner)[0]:
+            return "gnome-keyring"
+        return "ksecretd"
+
     def _is_collection_unlocked(self) -> bool:
         has_owner, bus_env = _session_bus_env_for_service(
             "org.freedesktop.secrets",
@@ -535,6 +543,7 @@ class TpmWalletManager:
             return False
         for obj_path in (
             "/org/freedesktop/secrets/collection/kdewallet",
+            "/org/freedesktop/secrets/collection/login",
             "/org/freedesktop/secrets/aliases/default",
         ):
             res = self.cmd_runner(
@@ -572,6 +581,16 @@ class TpmWalletManager:
             }
 
         if not self.is_enrolled():
+            if self._detect_keyring_backend() == "gnome-keyring" and self._is_collection_unlocked():
+                return {
+                    "ok": True,
+                    "unlocked": True,
+                    "ksecretdOpen": True,
+                    "keyringBackend": "gnome-keyring",
+                    "skipped": "already_unlocked_by_pam",
+                    "hierarchy": TPM_HIERARCHY,
+                    "bindPcr7": False,
+                }
             return {
                 "ok": True,
                 "unlocked": False,
@@ -660,8 +679,10 @@ class TpmWalletManager:
         tpm_present = tpm_dev.startswith("mock:") or Path(tpm_dev).exists()
         enrolled = self.is_enrolled()
         wallet_open = self._is_collection_unlocked()
+        keyring_backend = self._detect_keyring_backend()
         ksecretd_active = (
             wallet_open
+            or keyring_backend == "gnome-keyring"
             or shutil.which("ksecretd") is not None
             or shutil.which("kwalletd6") is not None
         )
@@ -679,6 +700,7 @@ class TpmWalletManager:
             "hierarchy": TPM_HIERARCHY,
             "bindPcr7": False,
             "pcrBinding": "none (No PCR 7)",
+            "keyringBackend": keyring_backend,
             "ksecretdOpen": wallet_open,
             "walletOpen": wallet_open,
             "ksecretdActive": ksecretd_active,

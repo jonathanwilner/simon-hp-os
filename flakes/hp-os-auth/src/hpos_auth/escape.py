@@ -20,7 +20,6 @@ DEFAULT_SYSTEM_FLAG = Path("/var/lib/hpos-auth/DISABLED")
 DEFAULT_CMDLINE_PATH = Path("/proc/cmdline")
 
 ESCAPE_STOP_USER_UNITS: tuple[str, ...] = (
-    "passless.service",
     "hpos-tpm-wallet-unlock.service",
     "agent-auth-broker.service",
 )
