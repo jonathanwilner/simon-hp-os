@@ -105,6 +105,8 @@
           python3 source/tests/test_brand_migration.py
           python3 source/tests/test_floating_all.py
           python3 source/tests/test_niri_bindings.py
+          python3 source/tests/test_niri_input.py
+          python3 source/tests/test_niri_backdrop.py
           python3 source/tests/test_desktop_defaults.py
           python3 source/tests/test_files_profile.py
           python3 source/tests/test_recents.py

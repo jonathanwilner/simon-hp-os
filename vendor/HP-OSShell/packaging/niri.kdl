@@ -25,6 +25,14 @@ window-rule {
     clip-to-geometry true
     shadow { on; }
 }
+// Place overview backdrop surfaces inside Niri's workspace overview backdrop
+// so they never stack above awww-daemon on the desktop Background layer.
+layer-rule {
+    match namespace="quickshell:iiBackdrop"
+    match namespace="quickshell:wBackdrop"
+    place-within-backdrop true
+    opacity 1.0
+}
 // Native compositor effects require Niri 26.04+. Xray uses wallpaper only.
 layer-rule {
     match namespace="^(hpos|quickshell:iris-(chassis|dock|control|settings|notifications|palette|launcher|menu)).*"

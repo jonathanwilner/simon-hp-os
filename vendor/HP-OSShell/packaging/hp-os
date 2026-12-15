@@ -29,6 +29,9 @@ case "$command" in
     exec python3 "$packaging/doctor.py" "$@"
     ;;
   sync-bindings)
+    if [[ -e "$INIR_NIRI_CONFIG_DIR/config.kdl" ]]; then
+      python3 "$packaging/migrate-niri-backdrop.py" "$INIR_NIRI_CONFIG_DIR/config.kdl"
+    fi
     exec python3 "$packaging/sync-niri-bindings.py" \
       --source "${XDG_CONFIG_HOME:-$HOME/.config}/niri/config.kdl" \
       --target "$INIR_NIRI_CONFIG_DIR/config.kdl" \
@@ -44,6 +47,7 @@ case "$command" in
       (umask 077; set -o noclobber; cat "$packaging/niri.kdl" > "$INIR_NIRI_CONFIG_DIR/config.kdl")
     fi
     python3 "$packaging/migrate-niri-input.py" "$INIR_NIRI_CONFIG_DIR/config.kdl"
+    python3 "$packaging/migrate-niri-backdrop.py" "$INIR_NIRI_CONFIG_DIR/config.kdl"
     if [[ ! -e "$INIR_NIRI_CONFIG_DIR/config.d/50-startup.kdl" ]]; then
       (umask 077; set -o noclobber; printf '// HP-OS user startup entries\n' > "$INIR_NIRI_CONFIG_DIR/config.d/50-startup.kdl")
     fi
