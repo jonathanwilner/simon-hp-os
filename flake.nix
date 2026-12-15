@@ -59,15 +59,39 @@
         };
       in { type = "app"; program = "${updater}/bin/update-chrome-channels"; };
       lib.dmsAudioControlsPatch = ./fleet/dms-audio-controls/patch.py;
-      overlays.ghostty = final: prev: {
-        ghostty = (ghostty-upstream.packages.${prev.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
+      overlays.ghostty = final: prev: let
+        baseGhostty = ghostty-upstream.packages.${prev.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ nixpkgs.lib.optionals prev.stdenv.hostPlatform.isAarch64 [
             ./goran/desktop/ghostty-n1x-cpu-presentation.patch
           ];
           preFixup = (old.preFixup or "") + ''
             gappsWrapperArgs+=(--set GDK_BACKEND wayland)
           '';
-        }));
+        });
+      in {
+        # Disable GTK D-Bus single-instance handoff so Ghostty always opens on the
+        # active compositor's WAYLAND_DISPLAY instead of an earlier/remote session.
+        ghostty = prev.symlinkJoin {
+          name = "${baseGhostty.pname or "ghostty"}-${baseGhostty.version or "1.4.0"}";
+          paths = [ baseGhostty ];
+          nativeBuildInputs = [ prev.makeWrapper ];
+          postBuild = ''
+            rm -f "$out/share/dbus-1/services/com.mitchellh.ghostty.service" \
+                  "$out/share/systemd/user/app-com.mitchellh.ghostty.service"
+            wrapProgram "$out/bin/ghostty" \
+              --add-flags "--gtk-single-instance=false"
+            desktop="$out/share/applications/com.mitchellh.ghostty.desktop"
+            if [ -L "$desktop" ] || [ -f "$desktop" ]; then
+              cp --remove-destination "$(readlink -f "$desktop")" "$desktop"
+              chmod u+w "$desktop"
+              substituteInPlace "$desktop" \
+                --replace-quiet "${baseGhostty}/bin/ghostty" "$out/bin/ghostty" \
+                --replace-quiet "--gtk-single-instance=true" "--gtk-single-instance=false" \
+                --replace-quiet "DBusActivatable=true" "DBusActivatable=false"
+            fi
+          '';
+          inherit (baseGhostty) pname version meta;
+        };
       };
       packages.x86_64-linux.dms-plugin-tailscale = nixpkgs.legacyPackages.x86_64-linux.fetchFromGitHub {
         owner = "cglavin50";

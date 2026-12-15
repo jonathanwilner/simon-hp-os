@@ -61,6 +61,9 @@ PYWRAP
       echo 'Start HP-OS from a login manager or a free TTY.' >&2
       exit 1
     fi
+    # Stop any leftover systemd-managed niri.service from a prior n1x-niri login
+    # so it does not spin on DRM page-flips or hold single-instance apps on wayland-1.
+    ${pkgs.systemd}/bin/systemctl --user stop niri.service 2>/dev/null || true
     ${if keyboardEnabled then ''
       # Native Wayland text-input reaches the one HP-OS/Squeekboard seat owner.
       unset GTK_IM_MODULE QT_IM_MODULE XMODIFIERS
