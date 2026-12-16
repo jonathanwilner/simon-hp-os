@@ -47,6 +47,18 @@ def apply(mode):
         output = StringIO()
         parser.write(output, space_around_delimiters=False)
         atomic_write(path, output.getvalue())
+    # Keep Ghostty and Alacritty HarmonyOS palettes synchronized with HP-OS mode.
+    alacritty_variant = config / 'alacritty' / 'themes' / f'harmonyos-{mode}.toml'
+    if alacritty_variant.is_file():
+        atomic_write(config / 'alacritty' / 'harmonyos.toml', alacritty_variant.read_text())
+    ghostty_variant = config / 'ghostty' / 'themes' / f'harmonyos-{mode}'
+    if ghostty_variant.is_file():
+        atomic_write(config / 'ghostty' / 'dms-theme.conf', f'theme = harmonyos-{mode}\n')
+        try:
+            subprocess.run(['pkill', '-USR2', 'ghostty'], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
     env = dict(os.environ)
     env['GSETTINGS_SCHEMA_DIR'] = '@schemas@'
     # Nix GLib otherwise falls back to a private keyfile when the host's dconf
