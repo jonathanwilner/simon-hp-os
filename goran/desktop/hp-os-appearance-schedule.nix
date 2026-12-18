@@ -16,21 +16,27 @@ in {
       description = "HP-OS package that publishes the desktop appearance.";
     };
     enable = lib.mkEnableOption "local sunrise/sunset application appearance" // { default = true; };
+    autoLocation = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Automatically resolve sunrise and sunset coordinates from IP geolocation when traveling.";
+    };
     latitude = lib.mkOption {
       type = lib.types.float;
       default = 34.05;
-      description = "Latitude for local sunrise and sunset (Los Angeles by default).";
+      description = "Fallback latitude for local sunrise and sunset when automatic geolocation is disabled or unavailable.";
     };
     longitude = lib.mkOption {
       type = lib.types.float;
       default = -118.24;
-      description = "Longitude for local sunrise and sunset (Los Angeles by default).";
+      description = "Fallback longitude for local sunrise and sunset when automatic geolocation is disabled or unavailable.";
     };
   };
   config = lib.mkIf (lib.attrByPath [ "programs" "goran-hp-os" "enable" ] false config) {
     programs.hp-os-fleet.appearanceSchedule = {
       enable = lib.mkDefault cfg.enable;
       package = lib.mkIf (cfg.package != null) (lib.mkDefault cfg.package);
+      autoLocation = lib.mkDefault cfg.autoLocation;
       latitude = lib.mkDefault cfg.latitude;
       longitude = lib.mkDefault cfg.longitude;
     };

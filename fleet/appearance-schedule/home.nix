@@ -10,9 +10,13 @@ let
     else null;
   appearanceArg = lib.optionalString (cfg.package != null)
     " --appearance ${lib.escapeShellArg "${cfg.package}/bin/hp-os-appearance"}";
+  locationFlag = if cfg.autoLocation then "--auto-location" else "--no-auto-location";
   scheduler = pkgs.writeShellScriptBin "hp-os-appearance-schedule" ''
+    export PATH="${lib.makeBinPath [ pkgs.iproute2 pkgs.systemd pkgs.coreutils ]}:$PATH"
     exec ${pkgs.python3}/bin/python3 ${./hp-os-appearance-schedule.py} \
       --sunwait ${pkgs.sunwait}/bin/sunwait${appearanceArg} \
+      ${locationFlag} \
+      --system-location-file ${lib.escapeShellArg cfg.systemLocationFile} \
       --latitude ${toString cfg.latitude} --longitude ${toString cfg.longitude} "$@"
   '';
 in {
@@ -23,16 +27,26 @@ in {
       default = defaultHpOsPackage;
       description = "HP-OS package that publishes desktop appearance (auto-discovered from HP_OS_LAUNCHER or PATH when null).";
     };
-    # Match the established DMS_THEME_LAT/LON fleet location.
+    autoLocation = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Automatically resolve sunrise and sunset coordinates from physical IP geolocation (falling back to system IANA timezone coordinates when offline or behind a full-tunnel VPN).";
+    };
+    systemLocationFile = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/hp-os-location/location.json";
+      description = "Path to physical-interface IP geolocation JSON written by the host location service.";
+    };
+    # Fallback coordinates used only when autoLocation is false or all dynamic sources are unavailable.
     latitude = lib.mkOption {
       type = lib.types.float;
       default = 34.05;
-      description = "Latitude for local sunrise and sunset (Los Angeles by default).";
+      description = "Fallback latitude for local sunrise and sunset when automatic geolocation is disabled or unavailable.";
     };
     longitude = lib.mkOption {
       type = lib.types.float;
       default = -118.24;
-      description = "Longitude for local sunrise and sunset (Los Angeles by default).";
+      description = "Fallback longitude for local sunrise and sunset when automatic geolocation is disabled or unavailable.";
     };
   };
 
