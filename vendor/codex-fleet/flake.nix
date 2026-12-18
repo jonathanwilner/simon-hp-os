@@ -28,18 +28,21 @@
         "26.901.51231" = "0.153.4";
         "26.915.31945" = "0.155.0-alpha.9.2";
         "26.924.22138" = "0.158.0-alpha.2.1";
+        "26.1027.51404" = "0.166.0-alpha.5.1";
+        "26.1209.32027" = "0.177.3";
+        "26.1215.22330" = "0.179.0-alpha.5.1";
       };
       cliRelease = {
-        version = "0.164.0";
+        version = "0.179.0";
         sources = {
           x86_64-linux = {
-            url = "https://registry.npmjs.org/@openai/codex/-/codex-0.164.0-linux-x64.tgz";
-            hash = "sha512-XLAoaWsGOT2khzl+P4FYDPTkzAr9W0VFXFaVkqlFdkM0soa1gH/4S0wSD57Ek3HHwkirAEGz2/Mwehseh+l5Mg==";
+            url = "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-linux-x64.tgz";
+            hash = "sha256-0whGpOxM9hdoh5NrIEr3zyElwGhplYGUhWpMxdCOSBA=";
             platformTriple = "x86_64-unknown-linux-musl";
           };
           aarch64-linux = {
-            url = "https://registry.npmjs.org/@openai/codex/-/codex-0.164.0-linux-arm64.tgz";
-            hash = "sha512-LL5iTQjyDL4YRX44EWqhIfEQ5uGnmgxkQBJSxjZSeJ8L1Og83pdlzUJW/PRJ76oaVwOVgh6HXwuPEiBNEHU4lg==";
+            url = "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-linux-arm64.tgz";
+            hash = "sha256-inEvjSbxCIUfR8bAroTWmSsuiFv173dUMngkImMHwjM=";
             platformTriple = "aarch64-unknown-linux-musl";
           };
         };

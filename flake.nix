@@ -113,10 +113,13 @@
       packages.aarch64-linux.fleet-release-tools = nixpkgs.legacyPackages.aarch64-linux.callPackage ./fleet/release/package.nix {};
       packages.x86_64-linux.ghostty = (self.overlays.ghostty null nixpkgs.legacyPackages.x86_64-linux).ghostty;
       packages.aarch64-linux.ghostty = (self.overlays.ghostty null nixpkgs.legacyPackages.aarch64-linux).ghostty;
+      overlays.codex = codex-fleet.overlays.default;
       overlays.chromeChannels = import ./fleet/chrome-channels/overlay.nix;
       overlays.chromeChannelsSilentDebugger = import ./fleet/chrome-channels/overlay-with-args.nix {
         extraCommandLineArgs = "--silent-debugger-extension-api";
       };
+      packages.x86_64-linux.codex = codex-fleet.packages.x86_64-linux.codex-cli;
+      packages.aarch64-linux.codex = codex-fleet.packages.aarch64-linux.codex-cli;
       packages.x86_64-linux.hp-os-auth = hp-os-auth.packages.x86_64-linux.default;
       packages.aarch64-linux.hp-os-auth = hp-os-auth.packages.aarch64-linux.default;
       packages.x86_64-linux.hp-os-auth-install-ubuntu-system = nixpkgs.legacyPackages.x86_64-linux.callPackage ./fleet/hp-os-auth/ubuntu-system.nix {};
