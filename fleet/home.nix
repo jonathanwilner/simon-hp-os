@@ -15,12 +15,22 @@ in {
   imports = [ ./agents/home.nix ./native-pam/home.nix ./hp-os-auth/home.nix ./dms-compat/home.nix ./cosmic/home.nix ./hp-os-controls/home.nix ./notifications-bridge/home.nix ./appearance-schedule/home.nix ./artcraft.nix ./appearance/home.nix ./session/home.nix ./niri/home.nix ./microsoft365/home.nix ./pwa/home.nix ../goran/desktop/microsoft365-webapps.nix ./ubuntu-branding/home.nix ./steam/home.nix ./mosh/home.nix ./tmux/home.nix ./release/home.nix ./chrome-channels/home.nix ../goran/desktop/upscayl/home.nix ./launcher-apps.nix ./media-keys.nix ./owly/home.nix ./relay/home.nix ./printing/home.nix ./vysor/home.nix ];
   options.programs.hp-os-fleet = {
     enable = lib.mkEnableOption "shared HP-OS fleet desktop defaults" // { default = true; };
+    opensky = {
+      enable = lib.mkEnableOption "the Opensky desktop assistant";
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = pkgs.callPackage ./opensky/package.nix {};
+        defaultText = lib.literalExpression "pkgs.callPackage ./opensky/package.nix {}";
+        description = "Opensky package to install on this desktop.";
+      };
+    };
     upscayl.enable = lib.mkEnableOption "native Upscayl" // { default = true; };
     wallpapers.enable = lib.mkEnableOption "original HP-OS wallpaper collection" // { default = true; };
   };
   config = lib.mkIf cfg.enable {
     # Keep the HP-OS theme's fallback chain complete in every login session.
-    home.packages = [ pkgs.adwaita-icon-theme pkgs.hicolor-icon-theme ];
+    home.packages = [ pkgs.adwaita-icon-theme pkgs.hicolor-icon-theme ]
+      ++ lib.optional cfg.opensky.enable cfg.opensky.package;
     # Reconcile installed and running HP-OS generations after package links
     # change. The controller touches only explicitly owned HP-OS shell PIDs.
     home.activation.refreshHpOsRuntime = lib.hm.dag.entryAfter [ "reloadSystemd" ] ''
