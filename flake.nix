@@ -126,6 +126,8 @@
       packages.aarch64-linux.hp-os-auth = hp-os-auth.packages.aarch64-linux.default;
       packages.x86_64-linux.hp-os-auth-install-ubuntu-system = nixpkgs.legacyPackages.x86_64-linux.callPackage ./fleet/hp-os-auth/ubuntu-system.nix {};
       packages.aarch64-linux.hp-os-auth-install-ubuntu-system = pkgs.callPackage ./fleet/hp-os-auth/ubuntu-system.nix {};
+      packages.x86_64-linux.hp-os-n1x-gpu-memory = nixpkgs.legacyPackages.x86_64-linux.callPackage ./fleet/n1x-memory/package.nix {};
+      packages.aarch64-linux.hp-os-n1x-gpu-memory = pkgs.callPackage ./fleet/n1x-memory/package.nix {};
       packages.x86_64-linux.passless = passless.packages.x86_64-linux.default;
       packages.aarch64-linux.passless = passless.packages.aarch64-linux.default;
       nixosModules.branding = import ./fleet/ubuntu-branding/nixos.nix;
@@ -141,6 +143,7 @@
       };
       homeModules.microsoft365 = ./fleet/microsoft365/home.nix;
       homeModules.chromeChannels = ./fleet/chrome-channels/home.nix;
+      homeModules.n1xMemory = ./fleet/n1x-memory/home.nix;
       nixosConfigurations.hp-os-test = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         modules = [
@@ -250,6 +253,8 @@
             programs.fleet-debug-tools.enable = true;
           }
           ./goran/installer/simon-home.nix
+          ./fleet/n1x-memory/home.nix
+          ./goran/installer/n1x-gpu-memory-machine.nix
           ./goran/remote-access/simon.nix
           ./goran/installer/simon-apps.nix
           ./goran/installer/simon-update.nix

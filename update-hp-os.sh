@@ -5,11 +5,12 @@ fail() { printf 'update-hp-os: %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
 Usage: bash update-hp-os.sh [--checkout PATH] [--from LEGACY] [--legacy-base REV]
-                          [--build-only] [--development] [--attach | --no-attach]
+                          [--branch BRANCH] [--build-only] [--development] [--attach | --no-attach]
 Clone the public HP-OS configuration, preserve local configuration changes, and
 run its desktop updater. The existing Ubuntu installation stays in place.
 --from selects the old checkout. Otherwise ~/src/nixos-amd is detected only
 when it contains the Simon profile. --legacy-base identifies its clean baseline.
+--branch selects an explicit upstream branch (such as omnibook-ultra-128gb-n1x).
 --development explicitly selects unpromoted main; the default is fleet-stable.
 --build-only builds without activation. --attach displays the tracked task.
 EOF
@@ -19,12 +20,12 @@ legacy=
 base=
 build_only=false
 attach=false
-channel=fleet-stable
+channel="${SIMON_DESKTOP_BRANCH:-fleet-stable}"
 while (($#)); do
   case "$1" in
-    --checkout|--from|--legacy-base)
+    --checkout|--from|--legacy-base|--branch)
       (($# >= 2)) && [[ -n "$2" ]] || fail "$1 requires a value"
-      case "$1" in --checkout) checkout=$2;; --from) legacy=$2;; --legacy-base) base=$2;; esac
+      case "$1" in --checkout) checkout=$2;; --from) legacy=$2;; --legacy-base) base=$2;; --branch) channel=$2;; esac
       shift 2 ;;
     --development) channel=main; shift ;;
     --build-only) build_only=true; shift ;;
@@ -97,7 +98,11 @@ if [[ -n "$legacy" ]]; then
   python3 "$helper" "${args[@]}"
 fi
 args=(--checkout "$checkout")
-[[ "$channel" == fleet-stable ]] || args+=(--development)
+if [[ "$channel" == main ]]; then
+  args+=(--development)
+elif [[ "$channel" != fleet-stable ]]; then
+  args+=(--branch "$channel")
+fi
 [[ "$build_only" == false ]] || args+=(--build-only)
 [[ "$attach" == false ]] || args+=(--attach)
 flock -u 9

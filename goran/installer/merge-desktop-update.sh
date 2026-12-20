@@ -4,7 +4,7 @@ set -euo pipefail
 checkout=$1
 record=$2
 channel=${3:-fleet-stable}
-case "$channel" in fleet-stable|main) ;; *) echo "Unknown release channel: $channel" >&2; exit 1;; esac
+[[ "$channel" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "Unknown release channel: $channel" >&2; exit 1; }
 cd "$checkout"
 mkdir -p "$record"
 [[ -z $(git ls-files -u) ]] || { echo 'Resolve the existing Git conflict before updating.' >&2; exit 1; }

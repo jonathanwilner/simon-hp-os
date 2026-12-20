@@ -4,12 +4,13 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: simon-desktop-update [--checkout PATH] [--build-only] [--no-pull] [--development] [--attach]
+Usage: simon-desktop-update [--checkout PATH] [--branch BRANCH] [--build-only] [--no-pull] [--development] [--attach]
        simon-desktop-update --status | --status-window
 
-Merge the tested fleet-stable release with preserved local changes, build in nom-tmux,
+Merge the selected release/branch with preserved local changes, build in nom-tmux,
 and activate it as simon. --build-only never activates; --no-pull is allowed
 only with --build-only for validating a committed integration branch.
+--branch selects an explicit upstream or local machine branch (such as omnibook-ultra-128gb-n1x).
 --development explicitly selects unpromoted main instead of the tested release.
 USAGE
 }
@@ -58,6 +59,7 @@ resume_run=
 while (($#)); do
   case "$1" in
     --checkout) (($# >= 2)) || fail '--checkout requires a path'; checkout="$2"; shift 2 ;;
+    --branch) (($# >= 2)) || fail '--branch requires a branch name'; channel="$2"; shift 2 ;;
     --development) channel=main; shift ;;
     --build-only) build_only=true; shift ;;
     --no-pull) pull=false; shift ;;
@@ -93,7 +95,11 @@ if [[ "$worker" == false ]]; then
   args=(--worker --checkout "$checkout")
   [[ "$build_only" == false ]] || args+=(--build-only)
   [[ "$pull" == true ]] || args+=(--no-pull)
-  [[ "$channel" == fleet-stable ]] || args+=(--development)
+  if [[ "$channel" == main ]]; then
+    args+=(--development)
+  elif [[ "$channel" != fleet-stable ]]; then
+    args+=(--branch "$channel")
+  fi
   if command -v nom-tmux >/dev/null; then
     tracker=$(command -v nom-tmux)
   else
@@ -133,7 +139,11 @@ if [[ "$pull" == true && -z "$resume_run" ]]; then
   # Descriptor 9 retains the update lock across exec; the record is reused.
   args=(--worker --checkout "$checkout" --resume-run "$run_dir")
   [[ "$build_only" == false ]] || args+=(--build-only)
-  [[ "$channel" == fleet-stable ]] || args+=(--development)
+  if [[ "$channel" == main ]]; then
+    args+=(--development)
+  elif [[ "$channel" != fleet-stable ]]; then
+    args+=(--branch "$channel")
+  fi
   export HP_OS_FLEET_STATUS="$checkout/fleet/release/status.py"
   exec bash "$checkout/goran/installer/update-desktop.sh" "${args[@]}"
 fi
