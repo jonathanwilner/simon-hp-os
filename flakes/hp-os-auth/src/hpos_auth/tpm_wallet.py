@@ -34,6 +34,9 @@ DEFAULT_TPM_DEVICE = "/dev/tpmrm0"
 SEAL_PUB_FILENAME = "kdewallet.tpm2.pub"
 SEAL_PRIV_FILENAME = "kdewallet.tpm2.priv"
 SEAL_META_FILENAME = "kdewallet.tpm2.meta.json"
+GNOME_SEAL_PUB_FILENAME = "gnome-keyring.tpm2.pub"
+GNOME_SEAL_PRIV_FILENAME = "gnome-keyring.tpm2.priv"
+MAX_GNOME_SECRET_LEN = 128
 
 
 def _utc_now_iso() -> str:
@@ -329,6 +332,108 @@ class Tpm2ToolsBackend:
                 self.cmd_runner(["tpm2_flushcontext", "-t"], env=env)
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    def seal_secret(
+        self,
+        secret_bytes: bytes,
+        state_dir: Path,
+        *,
+        pub_filename: str = GNOME_SEAL_PUB_FILENAME,
+        priv_filename: str = GNOME_SEAL_PRIV_FILENAME,
+        bind_pcr7: bool = False,
+    ) -> None:
+        _forbid_pcr7(bind_pcr7)
+        if not isinstance(secret_bytes, (bytes, bytearray)) or not (1 <= len(secret_bytes) <= MAX_GNOME_SECRET_LEN):
+            raise ValueError(f"Expected 1..{MAX_GNOME_SECRET_LEN} bytes to seal; got {len(secret_bytes)}")
+
+        target_dir = Path(state_dir)
+        target_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        env = self._tcti_env()
+
+        tmp_dir = Path(tempfile.mkdtemp(prefix=".hpos-tpm2-gseal-"))
+        os.chmod(tmp_dir, 0o700)
+        primary_created = False
+        try:
+            primary_ctx = tmp_dir / "primary.ctx"
+            seal_pub = tmp_dir / "seal.pub"
+            seal_priv = tmp_dir / "seal.priv"
+
+            res_primary = self.cmd_runner(
+                ["tpm2_createprimary", "-C", "o", "-g", "sha256", "-G", "ecc", "-c", str(primary_ctx)],
+                env=env,
+            )
+            if res_primary.returncode != 0:
+                err = res_primary.stderr.decode("utf-8", errors="replace").strip()
+                raise RuntimeError(f"tpm2_createprimary failed: {err}")
+            primary_created = True
+
+            res_create = self.cmd_runner(
+                ["tpm2_create", "-C", str(primary_ctx), "-g", "sha256", "-u", str(seal_pub), "-r", str(seal_priv), "-i", "-"],
+                input_bytes=bytes(secret_bytes),
+                env=env,
+            )
+            if res_create.returncode != 0:
+                err = res_create.stderr.decode("utf-8", errors="replace").strip()
+                raise RuntimeError(f"tpm2_create failed: {err}")
+
+            _atomic_write_bytes_0600(target_dir / pub_filename, seal_pub.read_bytes())
+            _atomic_write_bytes_0600(target_dir / priv_filename, seal_priv.read_bytes())
+        finally:
+            if primary_created:
+                self.cmd_runner(["tpm2_flushcontext", "-t"], env=env)
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def unseal_secret(
+        self,
+        state_dir: Path,
+        *,
+        pub_filename: str = GNOME_SEAL_PUB_FILENAME,
+        priv_filename: str = GNOME_SEAL_PRIV_FILENAME,
+    ) -> bytes:
+        target_dir = Path(state_dir)
+        pub_path = target_dir / pub_filename
+        priv_path = target_dir / priv_filename
+        if not (pub_path.is_file() and priv_path.is_file()):
+            raise FileNotFoundError("TPM gnome-keyring seal artifacts are not present")
+
+        env = self._tcti_env()
+        tmp_dir = Path(tempfile.mkdtemp(prefix=".hpos-tpm2-gunseal-"))
+        os.chmod(tmp_dir, 0o700)
+        primary_created = False
+        try:
+            primary_ctx = tmp_dir / "primary.ctx"
+            item_ctx = tmp_dir / "item.ctx"
+
+            res_primary = self.cmd_runner(
+                ["tpm2_createprimary", "-C", "o", "-g", "sha256", "-G", "ecc", "-c", str(primary_ctx)],
+                env=env,
+            )
+            if res_primary.returncode != 0:
+                err = res_primary.stderr.decode("utf-8", errors="replace").strip()
+                raise RuntimeError(f"tpm2_createprimary failed: {err}")
+            primary_created = True
+
+            res_load = self.cmd_runner(
+                ["tpm2_load", "-C", str(primary_ctx), "-u", str(pub_path), "-r", str(priv_path), "-c", str(item_ctx)],
+                env=env,
+            )
+            if res_load.returncode != 0:
+                err = res_load.stderr.decode("utf-8", errors="replace").strip()
+                raise RuntimeError(f"tpm2_load failed: {err}")
+
+            res_unseal = self.cmd_runner(["tpm2_unseal", "-c", str(item_ctx)], env=env)
+            if res_unseal.returncode != 0:
+                err = res_unseal.stderr.decode("utf-8", errors="replace").strip()
+                raise RuntimeError(f"tpm2_unseal failed: {err}")
+
+            unsealed = res_unseal.stdout
+            if not (1 <= len(unsealed) <= MAX_GNOME_SECRET_LEN):
+                raise RuntimeError(f"Unexpected unsealed secret length: {len(unsealed)}")
+            return unsealed
+        finally:
+            if primary_created:
+                self.cmd_runner(["tpm2_flushcontext", "-t"], env=env)
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
 
 class InMemoryMockTpmBackend:
     """Deterministic unit-test TPM 2.0 Owner-Hierarchy backend persisting 0600 pub/priv blobs."""
@@ -411,6 +516,55 @@ class InMemoryMockTpmBackend:
         stream = self._keystream(nonce, len(cipher))
         return bytes(a ^ b for a, b in zip(cipher, stream))
 
+    def seal_secret(
+        self,
+        secret_bytes: bytes,
+        state_dir: Path,
+        *,
+        pub_filename: str = GNOME_SEAL_PUB_FILENAME,
+        priv_filename: str = GNOME_SEAL_PRIV_FILENAME,
+        bind_pcr7: bool = False,
+    ) -> None:
+        _forbid_pcr7(bind_pcr7)
+        if not isinstance(secret_bytes, (bytes, bytearray)) or not (1 <= len(secret_bytes) <= MAX_GNOME_SECRET_LEN):
+            raise ValueError(f"Expected 1..{MAX_GNOME_SECRET_LEN} bytes to seal")
+        target_dir = Path(state_dir)
+        target_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        nonce = secrets.token_bytes(16)
+        stream = self._keystream(nonce, len(secret_bytes))
+        cipher = bytes(a ^ b for a, b in zip(bytes(secret_bytes), stream))
+        tag = hmac.new(self._owner_key, b"ESYS_TR_RH_OWNER_VAR|" + nonce + cipher, hashlib.sha256).digest()
+        _atomic_write_bytes_0600(target_dir / pub_filename, b"MOCK_TPM2B_PUBLIC_OWNER_VAR1:" + nonce)
+        _atomic_write_bytes_0600(target_dir / priv_filename, tag + cipher)
+
+    def unseal_secret(
+        self,
+        state_dir: Path,
+        *,
+        pub_filename: str = GNOME_SEAL_PUB_FILENAME,
+        priv_filename: str = GNOME_SEAL_PRIV_FILENAME,
+    ) -> bytes:
+        target_dir = Path(state_dir)
+        pub_path = target_dir / pub_filename
+        priv_path = target_dir / priv_filename
+        if not (pub_path.is_file() and priv_path.is_file()):
+            raise FileNotFoundError("TPM gnome-keyring seal artifacts are not present")
+        pub_blob = pub_path.read_bytes()
+        priv_blob = priv_path.read_bytes()
+        prefix = b"MOCK_TPM2B_PUBLIC_OWNER_VAR1:"
+        if not pub_blob.startswith(prefix) or len(pub_blob) != len(prefix) + 16:
+            raise RuntimeError("Corrupt mock TPM2B_PUBLIC var blob")
+        if len(priv_blob) <= 32 or len(priv_blob) > 32 + MAX_GNOME_SECRET_LEN:
+            raise RuntimeError("Corrupt mock TPM2B_PRIVATE var blob")
+        nonce = pub_blob[len(prefix) :]
+        tag = priv_blob[:32]
+        cipher = priv_blob[32:]
+        expected_tag = hmac.new(self._owner_key, b"ESYS_TR_RH_OWNER_VAR|" + nonce + cipher, hashlib.sha256).digest()
+        if not hmac.compare_digest(tag, expected_tag):
+            raise RuntimeError("TPM Owner Hierarchy authentication tag mismatch")
+        stream = self._keystream(nonce, len(cipher))
+        return bytes(a ^ b for a, b in zip(cipher, stream))
+
 
 class TpmWalletManager:
     """Manages KDE Wallet (`ksecretd` / `kwalletd6`) TPM 2.0 Owner sealing and silent login auto-open."""
@@ -461,12 +615,24 @@ class TpmWalletManager:
     def meta_path(self) -> Path:
         return self.state_dir / SEAL_META_FILENAME
 
+    @property
+    def gnome_pub_path(self) -> Path:
+        return self.state_dir / GNOME_SEAL_PUB_FILENAME
+
+    @property
+    def gnome_priv_path(self) -> Path:
+        return self.state_dir / GNOME_SEAL_PRIV_FILENAME
+
     def is_enrolled(self) -> bool:
-        """Return True when both sealed TPM public and private artifacts exist."""
+        """Return True when sealed TPM public and private artifacts exist."""
         return self.pub_path.is_file() and self.priv_path.is_file()
 
+    def is_gnome_keyring_enrolled(self) -> bool:
+        """Return True when sealed TPM gnome-keyring unlock blobs exist."""
+        return self.gnome_pub_path.is_file() and self.gnome_priv_path.is_file()
+
     def seal_wallet(self, password: str, *, bind_pcr7: bool = False) -> dict[str, Any]:
-        """Derive the 56-byte KDE Wallet hash and seal it into TPM 2.0 Owner Hierarchy (No PCR 7)."""
+        """Derive the 56-byte KDE Wallet hash (plus gnome-keyring secret when <=128B) and seal into TPM 2.0 Owner Hierarchy (No PCR 7)."""
         _forbid_pcr7(bind_pcr7)
         if not password:
             raise ValueError("Wallet password cannot be empty")
@@ -474,6 +640,11 @@ class TpmWalletManager:
         salt = ensure_kdewallet_salt(self.salt_path)
         hash_56b = derive_kdewallet_hash(password, salt)
         meta = self.backend.seal(hash_56b, self.state_dir, bind_pcr7=False)
+        pw_bytes = password.encode("utf-8")
+        gnome_sealed = False
+        if hasattr(self.backend, "seal_secret") and 1 <= len(pw_bytes) <= MAX_GNOME_SECRET_LEN:
+            self.backend.seal_secret(pw_bytes, self.state_dir, bind_pcr7=False)
+            gnome_sealed = True
         append_audit_event(
             "tpm_wallet_sealed",
             {
@@ -496,6 +667,7 @@ class TpmWalletManager:
             "sealedAt": meta.get("createdAt"),
             "pubPath": str(self.pub_path),
             "privPath": str(self.priv_path),
+            "gnomeKeyringSealed": gnome_sealed,
         }
 
     def seal_wallet_password(self, password: str, *, bind_pcr7: bool = False) -> dict[str, Any]:
@@ -505,7 +677,7 @@ class TpmWalletManager:
     def clear_wallet_seal(self) -> dict[str, Any]:
         """Delete the sealed TPM wallet artifacts without touching user passwords in ksecretd."""
         removed: list[str] = []
-        for path in (self.pub_path, self.priv_path, self.meta_path):
+        for path in (self.pub_path, self.priv_path, self.meta_path, self.gnome_pub_path, self.gnome_priv_path):
             if path.exists():
                 path.unlink(missing_ok=True)
                 removed.append(str(path))
@@ -566,8 +738,80 @@ class TpmWalletManager:
                 return tokens[1].lower() == "false"
         return False
 
+    def _unlock_gnome_keyring_dbus(self, secret_bytes: bytes, bus_env: dict[str, str] | None) -> bool:
+        """Unlock gnome-keyring login collection in-place over a single D-Bus connection without restarting the daemon."""
+        target_addr = (bus_env or {}).get("DBUS_SESSION_BUS_ADDRESS") or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+        try:
+            import dbus  # type: ignore[import-not-found]
+
+            conn = (
+                dbus.bus.BusConnection(target_addr)
+                if target_addr
+                else dbus.SessionBus(private=True)
+            )
+            try:
+                svc_obj = conn.get_object("org.freedesktop.secrets", "/org/freedesktop/secrets")
+                svc_iface = dbus.Interface(svc_obj, "org.freedesktop.Secret.Service")
+                _out, sess_path = svc_iface.OpenSession("plain", dbus.String("", variant_level=1))
+                try:
+                    internal_iface = dbus.Interface(
+                        svc_obj,
+                        "org.gnome.keyring.InternalUnsupportedGuiltRiddenInterface",
+                    )
+                    secret_struct = dbus.Struct(
+                        (
+                            dbus.ObjectPath(str(sess_path)),
+                            dbus.Array([], signature="y"),
+                            dbus.Array([dbus.Byte(b) for b in secret_bytes], signature="y"),
+                            dbus.String("text/plain"),
+                        ),
+                        signature="oayays",
+                    )
+                    internal_iface.UnlockWithMasterPassword(
+                        dbus.ObjectPath("/org/freedesktop/secrets/collection/login"),
+                        secret_struct,
+                    )
+                finally:
+                    try:
+                        sess_obj = conn.get_object("org.freedesktop.secrets", str(sess_path))
+                        dbus.Interface(sess_obj, "org.freedesktop.Secret.Session").Close()
+                    except Exception:
+                        pass
+                return True
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+        # Fallback: Ubuntu system /usr/bin/python3 with gi.repository.Gio over stdin pipe (zero argv/file secrets)
+        sys_py = "/usr/bin/python3"
+        if Path(sys_py).is_file():
+            helper = (
+                "import os, sys\n"
+                "pw = sys.stdin.buffer.read()\n"
+                "from gi.repository import Gio, GLib\n"
+                "bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)\n"
+                "_, sp = bus.call_sync('org.freedesktop.secrets','/org/freedesktop/secrets',"
+                "'org.freedesktop.Secret.Service','OpenSession',"
+                "GLib.Variant('(sv)',('plain',GLib.Variant('s',''))),GLib.VariantType('(vo)'),"
+                "Gio.DBusCallFlags.NONE,5000,None).unpack()\n"
+                "try:\n"
+                "  bus.call_sync('org.freedesktop.secrets','/org/freedesktop/secrets',"
+                "'org.gnome.keyring.InternalUnsupportedGuiltRiddenInterface','UnlockWithMasterPassword',"
+                "GLib.Variant('(o(oayays))',('/org/freedesktop/secrets/collection/login',(sp,[],list(pw),'text/plain'))),"
+                "None,Gio.DBusCallFlags.NONE,5000,None)\n"
+                "finally:\n"
+                "  bus.call_sync('org.freedesktop.secrets',sp,'org.freedesktop.Secret.Session','Close',None,None,Gio.DBusCallFlags.NONE,5000,None)\n"
+            )
+            res = self.cmd_runner([sys_py, "-c", helper], input_bytes=secret_bytes, env=bus_env, timeout=SECRET_SERVICE_TIMEOUT_S)
+            return res.returncode == 0
+        return False
+
     def unlock_wallet(self) -> dict[str, Any]:
-        """Unseal the 56-byte hash and invoke `pamOpen` (`--expect-reply=false`) on ksecretd & kwalletd6."""
+        """Unseal and auto-open ksecretd/kwalletd6 (`pamOpen`) or gnome-keyring (`UnlockWithMasterPassword`)."""
         escape_state = is_escaped(
             config_dir=self.config_dir,
             system_flag=self.system_flag,
@@ -580,8 +824,9 @@ class TpmWalletManager:
                 "skipped": "escape_valve_active",
             }
 
-        if not self.is_enrolled():
-            if self._detect_keyring_backend() == "gnome-keyring" and self._is_collection_unlocked():
+        keyring_backend = self._detect_keyring_backend()
+        if keyring_backend == "gnome-keyring":
+            if self._is_collection_unlocked():
                 return {
                     "ok": True,
                     "unlocked": True,
@@ -591,6 +836,47 @@ class TpmWalletManager:
                     "hierarchy": TPM_HIERARCHY,
                     "bindPcr7": False,
                 }
+            if not self.is_gnome_keyring_enrolled() or not hasattr(self.backend, "unseal_secret"):
+                return {
+                    "ok": True,
+                    "unlocked": False,
+                    "skipped": "not_enrolled",
+                }
+            _has_svc, svc_env = _session_bus_env_for_service("org.gnome.keyring", cmd_runner=self.cmd_runner)
+            secret_buf = bytearray(self.backend.unseal_secret(self.state_dir))
+            try:
+                self._unlock_gnome_keyring_dbus(bytes(secret_buf), svc_env)
+            finally:
+                for idx in range(len(secret_buf)):
+                    secret_buf[idx] = 0
+            gnome_open = False
+            for attempt in range(self.poll_attempts):
+                if self._is_collection_unlocked():
+                    gnome_open = True
+                    break
+                if attempt + 1 < self.poll_attempts and self.poll_interval_s > 0:
+                    self.sleep_fn(self.poll_interval_s)
+            append_audit_event(
+                "tpm_wallet_unlocked",
+                {
+                    "unlocked": gnome_open,
+                    "ksecretdOpen": gnome_open,
+                    "keyringBackend": "gnome-keyring",
+                    "hierarchy": TPM_HIERARCHY,
+                    "bindPcr7": False,
+                },
+                audit_path=self.audit_path,
+            )
+            return {
+                "ok": True,
+                "unlocked": gnome_open,
+                "ksecretdOpen": gnome_open,
+                "keyringBackend": "gnome-keyring",
+                "hierarchy": TPM_HIERARCHY,
+                "bindPcr7": False,
+            }
+
+        if not self.is_enrolled():
             return {
                 "ok": True,
                 "unlocked": False,

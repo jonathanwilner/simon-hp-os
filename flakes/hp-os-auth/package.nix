@@ -18,6 +18,11 @@
   openssh,
 }:
 let
+  pyEnv =
+    if python3 ? withPackages then
+      python3.withPackages (ps: lib.optional (ps ? dbus-python) ps.dbus-python)
+    else
+      python3;
   passWithOtp =
     if pass ? withExtensions then
       pass.withExtensions (exts: [ exts.pass-otp ])
@@ -183,7 +188,7 @@ stdenvNoCC.mkDerivation {
 
     for bin_name in hp-os-auth hp-os-auth-escape hp-os-auth-center hp-os-auth-tpm-enroll-guard hp-os-auth-m365-reauth; do
       substituteInPlace "$out/bin/$bin_name" \
-        --replace-fail "@python3@" "${python3}/bin/python3"
+        --replace-fail "@python3@" "${pyEnv}/bin/python3"
       chmod 0755 "$out/bin/$bin_name"
       wrapProgram "$out/bin/$bin_name" \
         --prefix PYTHONPATH : "$out/lib/hp-os-auth" \

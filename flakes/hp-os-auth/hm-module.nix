@@ -168,6 +168,28 @@ in
         description = "Pass --git-push to hp-os-auth sync-pass.";
       };
     };
+
+    tpmWalletEnroll = {
+      enable = lib.mkEnableOption "guarded, idempotent Home Manager TPM 2.0 Owner-hierarchy wallet/keyring enrollment from an agenix secret file";
+
+      passwordFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Path to user-readable agenix secret file (e.g. config.age.secrets.<host>-kwallet-password.path).";
+      };
+
+      verifyUnseal = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Immediately unseal from hardware TPM 2.0 after sealing and verify exact match.";
+      };
+
+      rollbackOnFailure = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Automatically clear TPM sealed blobs if sealing or verification fails.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -284,6 +306,44 @@ in
           };
           Install = {
             WantedBy = [ "timers.target" ];
+          };
+        };
+
+        systemd.user.services.hpos-tpm-wallet-enroll = lib.mkIf (cfg.tpmWalletEnroll.enable && cfg.tpmWalletEnroll.passwordFile != null) {
+          Unit = {
+            Description = "Guarded HP-OS TPM 2.0 Owner Wallet & Keyring Enrollment from agenix (No PCR 7)";
+            After = [ "agenix.service" ];
+            Before = [
+              "hpos-tpm-wallet-unlock.service"
+              "passless.service"
+            ];
+            ConditionKernelCommandLine = "!hpos.auth=off";
+            ConditionPathExists = [
+              "/dev/tpmrm0"
+              cfg.tpmWalletEnroll.passwordFile
+              "!/var/lib/hpos-auth/DISABLED"
+              "!%h/.config/hpos-auth/DISABLED"
+            ];
+          };
+          Service = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            TimeoutStartSec = "15s";
+            ExecStart = lib.concatStringsSep " " (
+              [
+                "${cfg.package}/bin/hp-os-auth-tpm-enroll-guard"
+                "--password-file"
+                (lib.escapeShellArg cfg.tpmWalletEnroll.passwordFile)
+              ]
+              ++ lib.optional (!cfg.tpmWalletEnroll.verifyUnseal) "--no-verify"
+              ++ lib.optional (!cfg.tpmWalletEnroll.rollbackOnFailure) "--no-rollback"
+            );
+          };
+          Install = {
+            WantedBy = [
+              "graphical-session.target"
+              "default.target"
+            ];
           };
         };
       }

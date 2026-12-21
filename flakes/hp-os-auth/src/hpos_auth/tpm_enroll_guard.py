@@ -15,6 +15,7 @@ from .escape import is_escaped
 from .tpm_wallet import (
     DEFAULT_TPM_DEVICE,
     KDEWALLET_HASH_LEN,
+    MAX_GNOME_SECRET_LEN,
     TPM_HIERARCHY,
     TpmWalletManager,
     derive_kdewallet_hash,
@@ -67,13 +68,19 @@ def enroll_wallet_from_password_file(
         raise FileNotFoundError(f"Wallet password secret file not found: {secret_path}")
 
     password = _read_secret_password(secret_path)
+    pw_bytes = password.encode("utf-8")
     salt = ensure_kdewallet_salt(manager.salt_path)
     expected_56b = derive_kdewallet_hash(password, salt)
+    expect_gnome = hasattr(manager.backend, "seal_secret") and (1 <= len(pw_bytes) <= MAX_GNOME_SECRET_LEN)
 
-    if not force and manager.is_enrolled():
+    if not force and manager.is_enrolled() and (not expect_gnome or manager.is_gnome_keyring_enrolled()):
         try:
             existing_56b = manager.backend.unseal(manager.state_dir)
-            if len(existing_56b) == KDEWALLET_HASH_LEN and hmac.compare_digest(expected_56b, existing_56b):
+            gnome_ok = True
+            if expect_gnome and hasattr(manager.backend, "unseal_secret"):
+                existing_gnome = manager.backend.unseal_secret(manager.state_dir)
+                gnome_ok = hmac.compare_digest(pw_bytes, existing_gnome)
+            if gnome_ok and len(existing_56b) == KDEWALLET_HASH_LEN and hmac.compare_digest(expected_56b, existing_56b):
                 return {
                     "ok": True,
                     "enrolled": True,
@@ -92,6 +99,10 @@ def enroll_wallet_from_password_file(
             actual_56b = manager.backend.unseal(manager.state_dir)
             if len(actual_56b) != KDEWALLET_HASH_LEN or not hmac.compare_digest(expected_56b, actual_56b):
                 raise RuntimeError("TPM unseal verification failed: 56-byte hash mismatch")
+            if expect_gnome and hasattr(manager.backend, "unseal_secret"):
+                actual_gnome = manager.backend.unseal_secret(manager.state_dir)
+                if not hmac.compare_digest(pw_bytes, actual_gnome):
+                    raise RuntimeError("TPM unseal verification failed: gnome-keyring secret mismatch")
         append_audit_event(
             "tpm_wallet_enroll_guarded_ok",
             {

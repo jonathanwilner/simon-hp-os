@@ -164,6 +164,10 @@ let
             enable = true;
             gitPush = true;
           };
+          tpmWalletEnroll = {
+            enable = true;
+            passwordFile = "/run/user/1000/agenix/goran-kwallet-password";
+          };
         };
         services.passless.enable = true;
       }
@@ -177,6 +181,7 @@ let
   reauthTimer = hmCfg.systemd.user.timers.m365-cdp-reauth;
   syncSvc = hmCfg.systemd.user.services.hpos-chrome-pass-sync;
   syncTimer = hmCfg.systemd.user.timers.hpos-chrome-pass-sync;
+  hmEnrollSvc = hmCfg.systemd.user.services.hpos-tpm-wallet-enroll;
 
   # 1. Valid NixOS module checks
   _ =
@@ -266,6 +271,9 @@ let
     assert syncTimer.Timer.OnUnitActiveSec == "30m";
     assert syncTimer.Timer.Persistent == true;
     assert syncTimer.Install.WantedBy == [ "timers.target" ];
+    assert hmEnrollSvc.Unit.After == [ "agenix.service" ];
+    assert hmEnrollSvc.Unit.Before == [ "hpos-tpm-wallet-unlock.service" "passless.service" ];
+    assert lib.hasInfix "/run/user/1000/agenix/goran-kwallet-password" hmEnrollSvc.Service.ExecStart;
     assert !(passlessSvc ? Unit);
     assert builtins.elem "default.target" passlessSvc.Install.WantedBy;
     assert badEnrollNoFileFailsTryEval;

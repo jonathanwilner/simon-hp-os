@@ -320,6 +320,21 @@ class TpmWalletTests(unittest.TestCase):
                 {"ok": True, "unlocked": False, "skipped": "not_enrolled"},
             )
 
+            # Once sealed, unlock_wallet unseals gnome-keyring.tpm2.* and unlocks gnome-keyring
+            seal_res = mgr.seal_wallet("gnome-master-pw")
+            self.assertTrue(seal_res["gnomeKeyringSealed"])
+            self.assertTrue(mgr.is_gnome_keyring_enrolled())
+            mgr._unlock_gnome_keyring_dbus = lambda secret_bytes, _env: (  # type: ignore[method-assign]
+                collection_locked.__setitem__("locked", secret_bytes != b"gnome-master-pw") or True
+            )
+            unl_res = mgr.unlock_wallet()
+            self.assertTrue(unl_res["unlocked"])
+            self.assertEqual(unl_res["keyringBackend"], "gnome-keyring")
+            self.assertFalse(collection_locked["locked"])
+
+            mgr.clear_wallet_seal()
+            self.assertFalse(mgr.is_gnome_keyring_enrolled())
+
 
 if __name__ == "__main__":
     unittest.main()

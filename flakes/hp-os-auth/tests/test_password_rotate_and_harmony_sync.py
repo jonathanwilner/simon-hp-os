@@ -238,8 +238,13 @@ in
         real_secrets = Path("/home/jonathan/src/nixos-amd/secrets.nix")
         if real_secrets.is_file():
             os_keys = parse_secrets_nix_recipients(real_secrets, "secrets/jonathan-password-hash.age")
-            self.assertEqual(len(os_keys), 1)
-            self.assertTrue(os_keys[0].startswith("ssh-ed25519 "))
+            self.assertGreaterEqual(len(os_keys), 1)
+            self.assertTrue(all(k.startswith("ssh-ed25519 ") for k in os_keys))
+
+            gor_keys = parse_secrets_nix_recipients(real_secrets, "secrets/goran-kwallet-password.age")
+            self.assertEqual(len(gor_keys), 2)
+            self.assertTrue(any("root@goran" in k for k in gor_keys))
+            self.assertTrue(any(k.startswith("age1") for k in gor_keys))
 
             multi_keys = parse_secrets_nix_recipients(real_secrets, "secrets/npd-mftp-password.age")
             self.assertEqual(len(multi_keys), 2)
