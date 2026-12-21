@@ -49,6 +49,23 @@ let
     };
   };
 
+  badEnrollNoFileEval = evalNixos {
+    services.hpOsAuth = {
+      enable = true;
+      tpmWalletEnroll.enable = true;
+    };
+  };
+
+  validEnrollEval = evalNixos {
+    services.hpOsAuth = {
+      enable = true;
+      tpmWalletEnroll = {
+        enable = true;
+        passwordFile = "/run/agenix/slazenger-kwallet-password";
+      };
+    };
+  };
+
   enforceAssertions =
     evaled:
     let
@@ -62,6 +79,9 @@ let
   validAssertionsPass = (builtins.tryEval (enforceAssertions validEval)).success;
   badPcr7FailsTryEval = !(builtins.tryEval (enforceAssertions badPcr7Eval)).success;
   badRootFailsTryEval = !(builtins.tryEval (enforceAssertions badRootUserEval)).success;
+  badEnrollNoFileFailsTryEval = !(builtins.tryEval (enforceAssertions badEnrollNoFileEval)).success;
+  validEnrollAssertionsPass = (builtins.tryEval (enforceAssertions validEnrollEval)).success;
+  enrollSvc = validEnrollEval.config.systemd.services.hpos-tpm-wallet-enroll-jonathan;
 
   pamServiceNamesIdentical =
     (builtins.attrNames validEval.config.security.pam.services)
@@ -98,9 +118,15 @@ let
         type = lib.types.str;
         default = "/home/jonathan/.config";
       };
-      systemd.user.services = lib.mkOption {
-        type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
-        default = { };
+      systemd.user = {
+        services = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
+          default = { };
+        };
+        timers = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
+          default = { };
+        };
       };
     };
   };
@@ -131,14 +157,26 @@ let
       { _module.args = { inherit pkgs; }; }
       self.homeManagerModules.default
       {
-        programs.hpOsAuth.enable = true;
+        programs.hpOsAuth = {
+          enable = true;
+          m365Reauth.enable = true;
+          chromeToPassSync = {
+            enable = true;
+            gitPush = true;
+          };
+        };
         services.passless.enable = true;
       }
     ];
   };
 
   unlockSvc = hmStandaloneEval.config.systemd.user.services.hpos-tpm-wallet-unlock;
-  passlessSvc = hmWithPasslessEval.config.systemd.user.services.passless;
+  hmCfg = hmWithPasslessEval.config;
+  passlessSvc = hmCfg.systemd.user.services.passless;
+  reauthSvc = hmCfg.systemd.user.services.m365-cdp-reauth;
+  reauthTimer = hmCfg.systemd.user.timers.m365-cdp-reauth;
+  syncSvc = hmCfg.systemd.user.services.hpos-chrome-pass-sync;
+  syncTimer = hmCfg.systemd.user.timers.hpos-chrome-pass-sync;
 
   # 1. Valid NixOS module checks
   _ =
@@ -146,7 +184,11 @@ let
     assert builtins.elem "tss" validEval.config.users.users.jonathan.extraGroups;
     assert builtins.elem "uhid" validEval.config.boot.kernelModules;
     assert validEval.config.security.tpm2.enable;
+    assert builtins.elem pkgs.age validEval.config.environment.systemPackages;
+    assert builtins.elem pkgs.mkpasswd validEval.config.environment.systemPackages;
     assert validEval.config.environment.sessionVariables.PASSLESS_ALLOWLIST_FILE == "/home/jonathan/.config/hpos-auth/allowlist.json";
+    assert validEval.config.environment.sessionVariables.HPOS_PASS_DIR == "/home/jonathan/.local/share/passless/password-store";
+    assert validEval.config.environment.sessionVariables.HPOS_PASS_GNUPGHOME == "/home/jonathan/.local/share/passless/gnupg";
     assert lib.hasInfix "pingone.com" validEval.config.environment.etc."hpos-auth/default-allowlist.json".text;
     assert validEval.config.environment.sessionVariables.HPOS_AUTH_TPM_HIERARCHY == "ESYS_TR_RH_OWNER";
     assert validEval.config.environment.sessionVariables.HPOS_AUTH_NO_PCR7 == "1";
@@ -166,14 +208,20 @@ let
     assert badPcr7FailsTryEval;
     assert badRootFailsTryEval;
 
-    # 3. Home Manager module checks (standalone + passless integration)
+    # 3. Home Manager module checks (standalone + passless + m365Reauth + chromeToPassSync)
     assert builtins.elem pkg hmStandaloneEval.config.home.packages;
+    assert builtins.length hmStandaloneEval.config.home.packages >= 2;
     assert hmStandaloneEval.config.home.sessionVariables.HPOS_AUTH_PRIMARY_STORE == "chrome-ksecretd";
     assert hmStandaloneEval.config.home.sessionVariables.HPOS_AUTH_FALLBACK_STORE == "pass";
     assert hmStandaloneEval.config.home.sessionVariables.HPOS_AUTH_TPM_DEVICE == "/dev/tpmrm0";
     assert hmStandaloneEval.config.home.sessionVariables.HPOS_AUTH_TPM_HIERARCHY == "ESYS_TR_RH_OWNER";
     assert hmStandaloneEval.config.home.sessionVariables.HPOS_AUTH_NO_PCR7 == "1";
     assert hmStandaloneEval.config.home.sessionVariables.PASSLESS_ALLOWLIST_FILE == "/home/jonathan/.config/hpos-auth/allowlist.json";
+    assert hmStandaloneEval.config.home.sessionVariables.HPOS_PASS_DIR == "/home/jonathan/.local/share/passless/password-store";
+    assert hmStandaloneEval.config.home.sessionVariables.HPOS_PASS_GNUPGHOME == "/home/jonathan/.local/share/passless/gnupg";
+    assert hmStandaloneEval.config.home.sessionVariables.PASSWORD_STORE_DIR == "/home/jonathan/.local/share/passless/password-store";
+    assert hmStandaloneEval.config.home.sessionVariables.PASSWORD_STORE_GPG_OPTS == "--homedir /home/jonathan/.local/share/passless/gnupg";
+    assert !(hmStandaloneEval.config.home.sessionVariables ? GNUPGHOME);
     assert unlockSvc.Unit.ConditionKernelCommandLine == "!hpos.auth=off";
     assert unlockSvc.Unit.ConditionPathExists == [
       "!/var/lib/hpos-auth/DISABLED"
@@ -185,9 +233,46 @@ let
     assert unlockSvc.Service.TimeoutStartSec == "8s";
     assert unlockSvc.Service.ExecStart == "-${pkg}/bin/hp-os-auth unlock-wallet";
     assert lib.hasInfix "hp-os-auth allowlist ensure-defaults" hmStandaloneEval.config.home.activation.seedHpOsAuthAllowlist.data;
-    assert hmWithPasslessEval.config.services.passless.environment.PASSLESS_ALLOWLIST_FILE == "/home/jonathan/.config/hpos-auth/allowlist.json";
+    assert hmCfg.services.passless.environment.PASSLESS_ALLOWLIST_FILE == "/home/jonathan/.config/hpos-auth/allowlist.json";
+    assert hmCfg.home.sessionVariables.PASSWORD_STORE_DIR == "/home/jonathan/.local/share/passless/password-store";
+    assert hmCfg.home.sessionVariables.PASSWORD_STORE_GPG_OPTS == "--homedir /home/jonathan/.local/share/passless/gnupg";
+    assert reauthSvc.Unit.ConditionKernelCommandLine == "!hpos.auth=off";
+    assert reauthSvc.Unit.ConditionPathExists == [
+      "!/var/lib/hpos-auth/DISABLED"
+      "!%h/.config/hpos-auth/DISABLED"
+    ];
+    assert reauthSvc.Service.Type == "oneshot";
+    assert reauthSvc.Service.TimeoutStartSec == "45s";
+    assert lib.hasInfix "${pkg}/bin/hp-os-auth-m365-reauth" reauthSvc.Service.ExecStart;
+    assert lib.hasInfix "--cdp-url" reauthSvc.Service.ExecStart;
+    assert lib.hasInfix "http://127.0.0.1:9222" reauthSvc.Service.ExecStart;
+    assert lib.hasInfix "jonathan.wilner@hp.com" reauthSvc.Service.ExecStart;
+    assert reauthTimer.Timer.OnBootSec == "45s";
+    assert reauthTimer.Timer.OnUnitActiveSec == "2m";
+    assert reauthTimer.Timer.Persistent == true;
+    assert reauthTimer.Install.WantedBy == [ "timers.target" ];
+    assert syncSvc.Unit.After == [ "hpos-tpm-wallet-unlock.service" ];
+    assert syncSvc.Unit.ConditionKernelCommandLine == "!hpos.auth=off";
+    assert syncSvc.Unit.ConditionPathExists == [
+      "!/var/lib/hpos-auth/DISABLED"
+      "!%h/.config/hpos-auth/DISABLED"
+    ];
+    assert syncSvc.Service.Type == "oneshot";
+    assert syncSvc.Service.TimeoutStartSec == "120s";
+    assert builtins.elem "HPOS_PASS_DIR=/home/jonathan/.local/share/passless/password-store" syncSvc.Service.Environment;
+    assert builtins.elem "HPOS_PASS_GNUPGHOME=/home/jonathan/.local/share/passless/gnupg" syncSvc.Service.Environment;
+    assert syncSvc.Service.ExecStart == "-${pkg}/bin/hp-os-auth sync-pass --git-push";
+    assert syncTimer.Timer.OnBootSec == "2m";
+    assert syncTimer.Timer.OnUnitActiveSec == "30m";
+    assert syncTimer.Timer.Persistent == true;
+    assert syncTimer.Install.WantedBy == [ "timers.target" ];
     assert !(passlessSvc ? Unit);
     assert builtins.elem "default.target" passlessSvc.Install.WantedBy;
+    assert badEnrollNoFileFailsTryEval;
+    assert validEnrollAssertionsPass;
+    assert enrollSvc.serviceConfig.LoadCredential == "wallet-password:/run/agenix/slazenger-kwallet-password";
+    assert enrollSvc.serviceConfig.User == "jonathan";
+    assert (builtins.attrNames validEnrollEval.config.security.pam.services) == (builtins.attrNames baselineEval.config.security.pam.services);
     true;
 in
 pkgs.runCommand "hp-os-auth-module-eval-check"
@@ -201,8 +286,17 @@ pkgs.runCommand "hp-os-auth-module-eval-check"
     test -x "${pkg}/bin/hp-os-auth"
     test -x "${pkg}/bin/hp-os-auth-escape"
     test -x "${pkg}/bin/hp-os-auth-center"
+    test -x "${pkg}/bin/hp-os-auth-tpm-enroll-guard"
+    test -x "${pkg}/bin/hp-os-auth-m365-reauth"
+    "${pkg}/bin/hp-os-auth-m365-reauth" --help >/dev/null
     test -f "${pkg}/share/applications/hp-os-auth-center.desktop"
     grep -Fq "Exec=hp-os-auth-center" "${pkg}/share/applications/hp-os-auth-center.desktop"
+
+    # Verify OSS runtime tools (pass with pass-otp, mkpasswd, age, git, openssh) are wired into wrapper PATH
+    grep -Fq "mkpasswd" "${pkg}/bin/hp-os-auth"
+    grep -Fq "age" "${pkg}/bin/hp-os-auth"
+    grep -Fq "openssh" "${pkg}/bin/hp-os-auth"
+    grep -Fq "git" "${pkg}/bin/hp-os-auth"
 
     # Execute generated systemd-boot escape activation script against mock /boot entries
     export HPOS_BOOT_ENTRIES_DIR="$TMPDIR/boot/loader/entries"

@@ -12,18 +12,32 @@
   sqlite,
   xdg-utils,
   kdePackages,
+  mkpasswd,
+  age,
+  git,
+  openssh,
 }:
 let
+  passWithOtp =
+    if pass ? withExtensions then
+      pass.withExtensions (exts: [ exts.pass-otp ])
+    else
+      pass;
+
   runtimeInputs = [
     openssl
     libsecret
     systemd
     tpm2-tools
-    pass
+    passWithOtp
     gnupg
     sqlite
     xdg-utils
     kdePackages.kwallet
+    mkpasswd
+    age
+    git
+    openssh
   ];
   runtimePath = lib.makeBinPath runtimeInputs;
 in
@@ -149,7 +163,25 @@ stdenvNoCC.mkDerivation {
         _entry()
     EOF
 
-    for bin_name in hp-os-auth hp-os-auth-escape hp-os-auth-center; do
+    cat > "$out/bin/hp-os-auth-tpm-enroll-guard" <<'EOF'
+    #!@python3@
+    import sys
+
+    if __name__ == "__main__":
+        import hpos_auth.tpm_enroll_guard as mod
+        sys.exit(mod.main())
+    EOF
+
+    cat > "$out/bin/hp-os-auth-m365-reauth" <<'EOF'
+    #!@python3@
+    import sys
+
+    if __name__ == "__main__":
+        import hpos_auth.m365_cdp_reauth as mod
+        sys.exit(mod.main())
+    EOF
+
+    for bin_name in hp-os-auth hp-os-auth-escape hp-os-auth-center hp-os-auth-tpm-enroll-guard hp-os-auth-m365-reauth; do
       substituteInPlace "$out/bin/$bin_name" \
         --replace-fail "@python3@" "${python3}/bin/python3"
       chmod 0755 "$out/bin/$bin_name"
@@ -175,7 +207,7 @@ stdenvNoCC.mkDerivation {
   '';
 
   meta = {
-    description = "HP-OS unattended passkey allowlist, Chrome/ksecretd -> pass vault, TPM 2.0 Owner wallet unlock, and Escape Valve";
+    description = "HP-OS unattended passkey allowlist, Chrome/ksecretd -> pass vault, TPM 2.0 Owner wallet unlock, M365 CDP reauth, and Escape Valve";
     mainProgram = "hp-os-auth";
     platforms = [
       "x86_64-linux"

@@ -4,7 +4,8 @@
  * and WCAG AA Light/Dark parity. Zero Apple/Windows window chrome.
  */
 
-:root {
+:root,
+:root[data-theme="dark"] {
   color-scheme: dark;
   --hds-font-sans: "HarmonyOS Sans", "HarmonyOS Sans SC", "Inter", system-ui, -apple-system, sans-serif;
   --hds-font-mono: "JetBrains Mono", "Fira Mono", "Noto Sans Mono", ui-monospace, monospace;
@@ -26,10 +27,13 @@
   --hds-bg-surface: rgba(32, 34, 38, 0.78);
   --hds-bg-well: rgba(20, 22, 26, 0.72);
   --hds-bg-elevated: rgba(44, 48, 54, 0.86);
+  --hds-canvas-wash-a: rgba(82, 145, 255, 0.16);
+  --hds-canvas-wash-b: rgba(230, 194, 122, 0.10);
+  --hds-pointer-glow: rgba(82, 145, 255, 0.11);
 
   --hds-text-primary: #F2F4F8;
   --hds-text-secondary: #A9B2C0;
-  --hds-text-tertiary: rgba(242, 244, 248, 0.48);
+  --hds-text-tertiary: rgba(242, 244, 248, 0.56);
   --hds-divider: rgba(255, 255, 255, 0.10);
 
   --hds-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0) 50%, rgba(82, 145, 255, 0.05) 100%);
@@ -46,6 +50,42 @@
   --spring: 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+  --hds-brand: #0A59F7;
+  --hds-brand-fill: #0A59F7;
+  --hds-brand-hover: #007DFF;
+  --hds-gold: #8A5A00;
+  --hds-gold-soft: rgba(186, 122, 0, 0.12);
+  --hds-ice: #0A59F7;
+  --hds-ice-soft: rgba(10, 89, 247, 0.12);
+  --hds-green: #087A45;
+  --hds-green-soft: rgba(8, 122, 69, 0.12);
+  --hds-crimson: #D9262A;
+  --hds-crimson-soft: rgba(217, 38, 42, 0.12);
+  --hds-warning: #C45A00;
+
+  --hds-bg-canvas: #EEF1F6;
+  --hds-bg-surface: rgba(255, 255, 255, 0.84);
+  --hds-bg-well: rgba(236, 240, 246, 0.82);
+  --hds-bg-elevated: rgba(255, 255, 255, 0.95);
+  --hds-canvas-wash-a: rgba(10, 89, 247, 0.11);
+  --hds-canvas-wash-b: rgba(186, 122, 0, 0.07);
+  --hds-pointer-glow: rgba(10, 89, 247, 0.08);
+
+  --hds-text-primary: #182431;
+  --hds-text-secondary: #536070;
+  --hds-text-tertiary: rgba(24, 36, 49, 0.58);
+  --hds-divider: rgba(15, 23, 42, 0.11);
+
+  --hds-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 52%, rgba(10, 89, 247, 0.03) 100%);
+  --hds-rim: rgba(15, 23, 42, 0.12);
+  --hds-rim-top: rgba(255, 255, 255, 0.88);
+  --hds-rim-active: rgba(10, 89, 247, 0.65);
+  --hds-shadow: 0 8px 24px rgba(15, 23, 42, 0.07);
+  --hds-glow: 0 0 0 1px rgba(10, 89, 247, 0.45), 0 8px 20px rgba(10, 89, 247, 0.14);
+}
+
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
@@ -60,20 +100,24 @@
     --hds-green-soft: rgba(8, 122, 69, 0.12);
     --hds-crimson: #D9262A;
     --hds-crimson-soft: rgba(217, 38, 42, 0.12);
+    --hds-warning: #C45A00;
 
     --hds-bg-canvas: #EEF1F6;
-    --hds-bg-surface: rgba(255, 255, 255, 0.82);
-    --hds-bg-well: rgba(236, 240, 246, 0.78);
-    --hds-bg-elevated: rgba(255, 255, 255, 0.94);
+    --hds-bg-surface: rgba(255, 255, 255, 0.84);
+    --hds-bg-well: rgba(236, 240, 246, 0.82);
+    --hds-bg-elevated: rgba(255, 255, 255, 0.95);
+    --hds-canvas-wash-a: rgba(10, 89, 247, 0.11);
+    --hds-canvas-wash-b: rgba(186, 122, 0, 0.07);
+    --hds-pointer-glow: rgba(10, 89, 247, 0.08);
 
     --hds-text-primary: #182431;
     --hds-text-secondary: #536070;
-    --hds-text-tertiary: rgba(24, 36, 49, 0.48);
-    --hds-divider: rgba(15, 23, 42, 0.10);
+    --hds-text-tertiary: rgba(24, 36, 49, 0.58);
+    --hds-divider: rgba(15, 23, 42, 0.11);
 
     --hds-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 52%, rgba(10, 89, 247, 0.03) 100%);
-    --hds-rim: rgba(15, 23, 42, 0.11);
-    --hds-rim-top: rgba(255, 255, 255, 0.85);
+    --hds-rim: rgba(15, 23, 42, 0.12);
+    --hds-rim-top: rgba(255, 255, 255, 0.88);
     --hds-rim-active: rgba(10, 89, 247, 0.65);
     --hds-shadow: 0 8px 24px rgba(15, 23, 42, 0.07);
     --hds-glow: 0 0 0 1px rgba(10, 89, 247, 0.45), 0 8px 20px rgba(10, 89, 247, 0.14);
@@ -92,8 +136,8 @@ html, body {
   font-feature-settings: "tnum" 1;
   font-variant-numeric: tabular-nums;
   background:
-    radial-gradient(900px 460px at 12% -5%, rgba(82, 145, 255, 0.16), transparent 60%),
-    radial-gradient(760px 420px at 88% 4%, rgba(230, 194, 122, 0.10), transparent 62%),
+    radial-gradient(900px 460px at 12% -5%, var(--hds-canvas-wash-a), transparent 60%),
+    radial-gradient(760px 420px at 88% 4%, var(--hds-canvas-wash-b), transparent 62%),
     var(--hds-bg-canvas);
   color: var(--hds-text-primary);
   -webkit-font-smoothing: antialiased;
@@ -101,6 +145,7 @@ html, body {
 
 .font-mono {
   font-family: var(--hds-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .font-gold {
@@ -139,7 +184,7 @@ html, body {
   border: 1px solid var(--hds-rim);
   border-top-color: var(--hds-rim-top);
   box-shadow: var(--hds-shadow);
-  transition: border-color var(--spring), box-shadow var(--spring);
+  transition: border-color var(--spring), box-shadow var(--spring), background-color var(--spring);
   overflow: hidden;
 }
 
@@ -150,9 +195,9 @@ html, body {
   pointer-events: none;
   border-radius: inherit;
   background: radial-gradient(
-    180px circle at var(--mx, -200px) var(--my, -200px),
-    rgba(82, 145, 255, 0.10),
-    transparent 68%
+    130px circle at var(--mx, -200px) var(--my, -200px),
+    var(--hds-pointer-glow),
+    transparent 70%
   );
   opacity: 0;
   transition: opacity 180ms ease;
@@ -206,7 +251,7 @@ html, body {
 
 .wl-pill-focus {
   color: var(--hds-brand);
-  border-color: rgba(82, 145, 255, 0.42);
+  border-color: var(--hds-rim-active);
   background: var(--hds-ice-soft);
 }
 
@@ -253,6 +298,43 @@ html, body {
   background: currentColor;
 }
 
+/* HarmonyOS 7 Capsule Theme Switcher */
+.theme-capsule-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--hds-brand);
+  background: var(--hds-bg-elevated);
+  border: 1px solid var(--hds-rim);
+  border-top-color: var(--hds-rim-top);
+  cursor: pointer;
+  transition: transform var(--spring), border-color var(--spring), box-shadow var(--spring), background var(--spring);
+}
+
+.theme-capsule-btn:hover,
+.theme-capsule-btn:focus-visible {
+  border-color: var(--hds-rim-active);
+  box-shadow: var(--hds-glow);
+  outline: none;
+}
+
+.theme-capsule-btn:active {
+  transform: scale(0.96);
+}
+
+.theme-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hds-brand);
+  box-shadow: 0 0 6px var(--hds-brand);
+}
+
 .tone-green {
   color: var(--hds-green);
   background: var(--hds-green-soft);
@@ -286,7 +368,7 @@ html, body {
 /* Main 2-Column Niri Wayland Tiling Workspace */
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(360px, 1fr);
+  grid-template-columns: minmax(0, 1.42fr) minmax(360px, 1fr);
   gap: 14px;
   align-items: start;
 }
@@ -295,6 +377,14 @@ html, body {
   .workspace-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.primary-stack,
+.ops-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
 }
 
 .wayland-surface {
@@ -325,6 +415,13 @@ html, body {
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
+}
+
+.surface-subtitle {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--hds-text-secondary);
 }
 
 .rule-counter,
@@ -389,7 +486,10 @@ html, body {
 .quick-add-row,
 .tester-row,
 .seal-form,
-.lookup-form {
+.lookup-form,
+.totp-add-row,
+.pw-options-row,
+.harmony-sync-actions {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -398,8 +498,8 @@ html, body {
 
 .gmt-input,
 .gmt-select {
-  flex: 1 1 180px;
-  min-width: 140px;
+  flex: 1 1 160px;
+  min-width: 130px;
   height: 36px;
   padding: 0 12px;
   border-radius: 11px;
@@ -411,15 +511,30 @@ html, body {
   transition: border-color var(--spring), box-shadow var(--spring);
 }
 
+.gmt-textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--hds-divider);
+  background: var(--hds-bg-elevated);
+  color: var(--hds-text-primary);
+  font-size: 11.5px;
+  resize: vertical;
+  outline: none;
+  transition: border-color var(--spring), box-shadow var(--spring);
+}
+
 .gmt-select {
   flex: 0 0 auto;
   min-width: 110px;
 }
 
 .gmt-input:focus,
-.gmt-select:focus {
+.gmt-select:focus,
+.gmt-textarea:focus {
   border-color: var(--hds-brand);
-  box-shadow: 0 0 0 3px rgba(82, 145, 255, 0.22);
+  box-shadow: 0 0 0 3px var(--hds-ice-soft);
 }
 
 .checkbox-pill {
@@ -514,7 +629,7 @@ input:checked + .gmt-switch::after {
   background: var(--hds-brand-fill);
   color: #FFFFFF;
   border-color: var(--hds-brand);
-  box-shadow: 0 4px 14px rgba(49, 122, 247, 0.32);
+  box-shadow: 0 4px 14px rgba(10, 89, 247, 0.26);
 }
 
 .btn-gold:hover {
@@ -528,7 +643,7 @@ input:checked + .gmt-switch::after {
 }
 
 .btn-ice:hover {
-  background: rgba(82, 145, 255, 0.28);
+  border-color: var(--hds-brand);
 }
 
 .btn-subtle {
@@ -665,12 +780,13 @@ input:checked + .gmt-switch::after {
 
 .btn-remove-rule {
   height: 24px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: 7px;
   border: 1px solid var(--hds-divider);
   background: transparent;
-  color: var(--hds-text-tertiary);
-  font-size: 11px;
+  color: var(--hds-text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -679,13 +795,7 @@ input:checked + .gmt-switch::after {
   border-color: rgba(230, 69, 72, 0.45);
 }
 
-/* Right Stack */
-.ops-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
+/* Telemetry & Vault Metrics */
 .telemetry-pills {
   display: flex;
   flex-wrap: wrap;
@@ -753,11 +863,175 @@ input:checked + .gmt-switch::after {
 .lookup-result-well {
   font-size: 11.5px;
   color: var(--hds-text-secondary);
-  word-break: break-all;
+  word-break: break-word;
 }
 
 .muted-text {
   color: var(--hds-text-tertiary);
+}
+
+/* HarmonyOS Vault Sync Card */
+.harmony-sync-actions .btn {
+  flex: 1 1 180px;
+}
+
+.harmony-enroll-details {
+  padding: 10px 12px;
+}
+
+.details-summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.details-summary::after {
+  content: "EXPAND +";
+  font-family: var(--hds-font-mono);
+  font-size: 10px;
+  color: var(--hds-brand);
+}
+
+details[open] > .details-summary::after {
+  content: "COLLAPSE -";
+}
+
+.harmony-enroll-form {
+  margin-top: 10px;
+}
+
+/* TOTP Authenticator Card */
+.totp-entries-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.totp-entry-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--hds-bg-well);
+  border: 1px solid var(--hds-divider);
+}
+
+.totp-entry-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.totp-entry-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.totp-domain-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--hds-text-primary);
+}
+
+.totp-account-label {
+  font-size: 11.5px;
+  color: var(--hds-text-secondary);
+}
+
+.totp-entry-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.totp-code-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--hds-bg-elevated);
+  border: 1px solid var(--hds-rim-active);
+}
+
+.totp-code-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.totp-code-digits {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--hds-brand);
+  font-variant-numeric: tabular-nums;
+}
+
+.totp-remaining-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hds-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.totp-countdown-track {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--hds-divider);
+  overflow: hidden;
+}
+
+.totp-countdown-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--hds-brand);
+  transition: width 300ms linear;
+}
+
+/* Password Sync Rotation Card */
+.pw-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 780px) {
+  .pw-inputs-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pw-options-row .btn {
+  margin-left: auto;
+}
+
+.pw-result-well {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pw-steps-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 /* Escape Valve Card */
@@ -783,6 +1057,10 @@ input:checked + .gmt-switch::after {
   border-radius: 10px;
   background: var(--hds-bg-well);
   border: 1px solid var(--hds-divider);
+}
+
+.pw-cmd-row {
+  background: var(--hds-bg-elevated);
 }
 
 .recovery-kind {

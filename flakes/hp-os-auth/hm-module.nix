@@ -17,6 +17,12 @@ let
     else
       pkgs.callPackage ./package.nix { };
 
+  passWithOtp =
+    if pkgs.pass ? withExtensions then
+      pkgs.pass.withExtensions (exts: [ exts.pass-otp ])
+    else
+      pkgs.pass;
+
   allowlistPath = "${config.home.homeDirectory}/.config/hpos-auth/allowlist.json";
   dmsDir = builtins.path {
     path = ./dms;
@@ -65,7 +71,7 @@ in
       type = lib.types.package;
       default = defaultPackage;
       defaultText = lib.literalExpression "self.packages.\${pkgs.stdenv.hostPlatform.system}.hp-os-auth";
-      description = "Package providing hp-os-auth, hp-os-auth-escape, and hp-os-auth-center.";
+      description = "Package providing hp-os-auth, hp-os-auth-escape, hp-os-auth-center, and hp-os-auth-m365-reauth.";
     };
 
     enableTpmWalletAutoUnlock = lib.mkOption {
@@ -91,12 +97,82 @@ in
       default = true;
       description = "Install and register the native DankMaterialShell (DMS) top-bar Passkeys & Vault widget (hpOsAuth).";
     };
+
+    passStoreDir = lib.mkOption {
+      type = lib.types.str;
+      default = "${config.home.homeDirectory}/.local/share/passless/password-store";
+      defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/.local/share/passless/password-store"'';
+      description = "Dedicated fleet passless password-store directory.";
+    };
+
+    passGnupgHome = lib.mkOption {
+      type = lib.types.str;
+      default = "${config.home.homeDirectory}/.local/share/passless/gnupg";
+      defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/.local/share/passless/gnupg"'';
+      description = "Dedicated fleet passless GnuPG keyring directory passed via PASSWORD_STORE_GPG_OPTS without overriding global GNUPGHOME.";
+    };
+
+    installPassCli = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Install pass with pass-otp extension into home.packages.";
+    };
+
+    m365Reauth = {
+      enable = lib.mkEnableOption "declarative M365 -> PingOne -> passless CDP session auto-recovery service and timer";
+
+      cdpUrl = lib.mkOption {
+        type = lib.types.str;
+        default = "http://127.0.0.1:9222";
+        description = "Local Chrome DevTools Protocol HTTP endpoint.";
+      };
+
+      email = lib.mkOption {
+        type = lib.types.str;
+        default = "jonathan.wilner@hp.com";
+        description = "Corporate M365 / PingOne email hint (never enters passwords).";
+      };
+
+      interval = lib.mkOption {
+        type = lib.types.str;
+        default = "2m";
+        description = "OnUnitActiveSec interval for m365-cdp-reauth.timer.";
+      };
+
+      onBootSec = lib.mkOption {
+        type = lib.types.str;
+        default = "45s";
+        description = "OnBootSec initial delay for m365-cdp-reauth.timer.";
+      };
+    };
+
+    chromeToPassSync = {
+      enable = lib.mkEnableOption "periodic idempotent Chrome Login Data -> fleet passless-store encrypted vault sync";
+
+      interval = lib.mkOption {
+        type = lib.types.str;
+        default = "30m";
+        description = "OnUnitActiveSec interval for hpos-chrome-pass-sync.timer.";
+      };
+
+      onBootSec = lib.mkOption {
+        type = lib.types.str;
+        default = "2m";
+        description = "OnBootSec initial delay for hpos-chrome-pass-sync.timer.";
+      };
+
+      gitPush = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Pass --git-push to hp-os-auth sync-pass.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        home.packages = [ cfg.package ];
+        home.packages = [ cfg.package ] ++ lib.optional cfg.installPassCli passWithOtp;
 
         home.sessionVariables = {
           HPOS_AUTH_PRIMARY_STORE = lib.mkDefault "chrome-ksecretd";
@@ -105,6 +181,10 @@ in
           HPOS_AUTH_TPM_HIERARCHY = lib.mkDefault "ESYS_TR_RH_OWNER";
           HPOS_AUTH_NO_PCR7 = lib.mkDefault "1";
           PASSLESS_ALLOWLIST_FILE = lib.mkDefault allowlistPath;
+          HPOS_PASS_DIR = lib.mkDefault cfg.passStoreDir;
+          HPOS_PASS_GNUPGHOME = lib.mkDefault cfg.passGnupgHome;
+          PASSWORD_STORE_DIR = lib.mkDefault cfg.passStoreDir;
+          PASSWORD_STORE_GPG_OPTS = lib.mkDefault "--homedir ${cfg.passGnupgHome}";
         };
 
         home.activation.seedHpOsAuthAllowlist = dagEntryAfter [ "writeBoundary" ] seedScript;
@@ -134,6 +214,75 @@ in
               "graphical-session.target"
               "default.target"
             ];
+          };
+        };
+
+        systemd.user.services.m365-cdp-reauth = lib.mkIf cfg.m365Reauth.enable {
+          Unit = {
+            Description = "HP-OS M365 -> PingOne -> passless CDP Session Auto-Recovery";
+            After = [
+              "graphical-session.target"
+              "passless.service"
+            ];
+            ConditionKernelCommandLine = "!hpos.auth=off";
+            ConditionPathExists = [
+              "!/var/lib/hpos-auth/DISABLED"
+              "!%h/.config/hpos-auth/DISABLED"
+            ];
+          };
+          Service = {
+            Type = "oneshot";
+            TimeoutStartSec = "45s";
+            ExecStart = "${cfg.package}/bin/hp-os-auth-m365-reauth --cdp-url ${lib.escapeShellArg cfg.m365Reauth.cdpUrl} --email ${lib.escapeShellArg cfg.m365Reauth.email}";
+          };
+        };
+
+        systemd.user.timers.m365-cdp-reauth = lib.mkIf cfg.m365Reauth.enable {
+          Unit = {
+            Description = "Periodic HP-OS M365 -> PingOne -> passless CDP Session Auto-Recovery Timer";
+          };
+          Timer = {
+            OnBootSec = cfg.m365Reauth.onBootSec;
+            OnUnitActiveSec = cfg.m365Reauth.interval;
+            Persistent = true;
+          };
+          Install = {
+            WantedBy = [ "timers.target" ];
+          };
+        };
+
+        systemd.user.services.hpos-chrome-pass-sync = lib.mkIf cfg.chromeToPassSync.enable {
+          Unit = {
+            Description = "HP-OS Chrome Login Data -> Fleet passless-store Encrypted Vault Sync";
+            After = [ "hpos-tpm-wallet-unlock.service" ];
+            ConditionKernelCommandLine = "!hpos.auth=off";
+            ConditionPathExists = [
+              "!/var/lib/hpos-auth/DISABLED"
+              "!%h/.config/hpos-auth/DISABLED"
+            ];
+          };
+          Service = {
+            Type = "oneshot";
+            TimeoutStartSec = "120s";
+            Environment = [
+              "HPOS_PASS_DIR=${cfg.passStoreDir}"
+              "HPOS_PASS_GNUPGHOME=${cfg.passGnupgHome}"
+            ];
+            ExecStart = "-${cfg.package}/bin/hp-os-auth sync-pass${lib.optionalString cfg.chromeToPassSync.gitPush " --git-push"}";
+          };
+        };
+
+        systemd.user.timers.hpos-chrome-pass-sync = lib.mkIf cfg.chromeToPassSync.enable {
+          Unit = {
+            Description = "Periodic HP-OS Chrome Login Data -> Fleet passless-store Encrypted Vault Sync Timer";
+          };
+          Timer = {
+            OnBootSec = cfg.chromeToPassSync.onBootSec;
+            OnUnitActiveSec = cfg.chromeToPassSync.interval;
+            Persistent = true;
+          };
+          Install = {
+            WantedBy = [ "timers.target" ];
           };
         };
       }

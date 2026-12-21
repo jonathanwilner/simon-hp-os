@@ -47,12 +47,93 @@ def default_chrome_config_dir() -> Path:
     return base / "google-chrome"
 
 
+EXCLUDED_PASS_TOP_DIRS: frozenset[str] = frozenset(
+    {
+        "fido2",
+        "checks",
+        "recipients",
+        "totp",
+        ".git",
+    }
+)
+
+
 def default_pass_dir() -> Path:
     """Return the default password-store directory."""
-    override = os.environ.get("PASSWORD_STORE_DIR")
-    if override:
-        return Path(override).expanduser()
+    for env_key in ("HPOS_PASS_DIR", "PASSWORD_STORE_DIR"):
+        override = (os.environ.get(env_key) or "").strip()
+        if override:
+            return Path(override).expanduser()
+    passless_candidate = Path.home() / ".local" / "share" / "passless" / "password-store"
+    try:
+        if (passless_candidate / ".gpg-id").is_file():
+            return passless_candidate
+    except OSError:
+        pass
     return Path.home() / ".password-store"
+
+
+def default_pass_gnupghome(pass_dir: Path | None = None) -> Path | None:
+    """Return the GnuPG homedir associated with `pass_dir`, or None for the user's default keyring."""
+    explicit = (os.environ.get("HPOS_PASS_GNUPGHOME") or "").strip()
+    if explicit:
+        return Path(explicit).expanduser()
+
+    resolved_pass_dir = Path(pass_dir).expanduser() if pass_dir is not None else default_pass_dir()
+    sibling_gnupg = resolved_pass_dir.parent / "gnupg"
+    try:
+        if sibling_gnupg.is_dir():
+            return sibling_gnupg
+    except OSError:
+        pass
+
+    passless_root = Path.home() / ".local" / "share" / "passless"
+    try:
+        resolved_abs = resolved_pass_dir.resolve(strict=False)
+        passless_abs = passless_root.resolve(strict=False)
+        if resolved_abs == passless_abs or passless_abs in resolved_abs.parents:
+            passless_gnupg = passless_root / "gnupg"
+            if passless_gnupg.is_dir():
+                return passless_gnupg
+    except OSError:
+        pass
+
+    gnupg_env = (os.environ.get("GNUPGHOME") or "").strip()
+    if gnupg_env:
+        return Path(gnupg_env).expanduser()
+    return None
+
+
+def is_excluded_pass_relpath(rel_posix: str) -> bool:
+    """Return True if a relative password-store path belongs to fido2, checks, recipients, totp, or hidden trees."""
+    cleaned = (rel_posix or "").replace("\\", "/").lstrip("/")
+    if not cleaned:
+        return True
+    segments = [seg for seg in cleaned.split("/") if seg]
+    if not segments:
+        return True
+    if segments[0].lower() in EXCLUDED_PASS_TOP_DIRS:
+        return True
+    return any(seg.startswith(".") for seg in segments)
+
+
+def iter_vault_pass_gpg_files(pass_dir: Path) -> list[Path]:
+    """Return sorted website password `.gpg` files under `pass_dir`, excluding non-password trees."""
+    root = Path(pass_dir).expanduser()
+    if not root.is_dir():
+        return []
+    files: list[Path] = []
+    for gpg_file in sorted(root.rglob("*.gpg")):
+        try:
+            if not gpg_file.is_file():
+                continue
+            rel_posix = gpg_file.relative_to(root).as_posix()
+        except (OSError, ValueError):
+            continue
+        if is_excluded_pass_relpath(rel_posix):
+            continue
+        files.append(gpg_file)
+    return files
 
 
 def _default_cmd_runner(
@@ -488,6 +569,7 @@ class VaultChain:
         *,
         chrome_config_dir: Path | None = None,
         pass_dir: Path | None = None,
+        pass_gnupghome: Path | None = None,
         config_dir: Path | None = None,
         audit_path: Path | None = None,
         system_flag: Path = DEFAULT_SYSTEM_FLAG,
@@ -505,6 +587,11 @@ class VaultChain:
         )
         self.pass_dir = (
             Path(pass_dir).expanduser() if pass_dir is not None else default_pass_dir()
+        )
+        self.pass_gnupghome = (
+            Path(pass_gnupghome).expanduser()
+            if pass_gnupghome is not None
+            else default_pass_gnupghome(self.pass_dir)
         )
         self.config_dir = (
             Path(config_dir).expanduser() if config_dir is not None else default_config_dir()
@@ -715,15 +802,15 @@ class VaultChain:
         req_domain: str,
         username: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Scan ~/.password-store for matching .gpg files without spawning gpg/pass."""
-        if not self.pass_dir.is_dir():
+        """Scan password-store for matching website password .gpg files without spawning gpg/pass."""
+        gpg_files = iter_vault_pass_gpg_files(self.pass_dir)
+        if not gpg_files:
             return []
 
         matches: list[tuple[tuple[int, int, str], dict[str, Any]]] = []
-        for gpg_file in sorted(self.pass_dir.rglob("*.gpg")):
-            if not gpg_file.is_file():
-                continue
-            rel_no_ext = gpg_file.relative_to(self.pass_dir).with_suffix("").as_posix()
+        for gpg_file in gpg_files:
+            rel_posix = gpg_file.relative_to(self.pass_dir).as_posix()
+            rel_no_ext = rel_posix[:-4] if rel_posix.endswith(".gpg") else gpg_file.relative_to(self.pass_dir).with_suffix("").as_posix()
             segments = [seg for seg in rel_no_ext.split("/") if seg]
             if not segments:
                 continue
@@ -733,6 +820,8 @@ class VaultChain:
             best_rank: int | None = None
             for idx, seg in enumerate(segments):
                 seg_lower = seg.lower().rstrip(".")
+                if "@" in seg_lower:
+                    continue
                 rank = _domain_match_rank(seg_lower, req_domain)
                 if rank is not None and (best_rank is None or rank < best_rank):
                     best_rank = rank
@@ -928,8 +1017,30 @@ class VaultChain:
 
     def _decrypt_pass_record(self, rec: dict[str, Any]) -> tuple[str, str]:
         entry = rec["passEntry"]
+        if is_excluded_pass_relpath(f"{entry}.gpg"):
+            raise PermissionError(f"Refusing to decrypt excluded password-store path: {entry!r}")
+
         env = {**os.environ, "PASSWORD_STORE_DIR": str(self.pass_dir)}
+        if self.pass_gnupghome is not None:
+            env["GNUPGHOME"] = str(self.pass_gnupghome)
+            existing_opts = (env.get("PASSWORD_STORE_GPG_OPTS") or "").strip()
+            homedir_opt = f"--homedir {self.pass_gnupghome}"
+            env["PASSWORD_STORE_GPG_OPTS"] = (
+                f"{existing_opts} {homedir_opt}".strip() if existing_opts else homedir_opt
+            )
+
         res = self.cmd_runner(["pass", "show", entry], env=env)
+        if res.returncode != 0:
+            gpg_file = self.pass_dir / f"{entry}.gpg"
+            if gpg_file.is_file():
+                gpg_cmd = ["gpg"]
+                if self.pass_gnupghome is not None:
+                    gpg_cmd.extend(["--homedir", str(self.pass_gnupghome)])
+                gpg_cmd.extend(["--batch", "--quiet", "--yes", "--decrypt", str(gpg_file)])
+                gpg_res = self.cmd_runner(gpg_cmd, env=env)
+                if gpg_res.returncode == 0:
+                    res = gpg_res
+
         if res.returncode != 0:
             err = res.stderr.decode("utf-8", errors="replace").strip()
             raise RuntimeError(f"`pass show {entry}` failed: {err}")
@@ -949,6 +1060,137 @@ class VaultChain:
             if resolved_user and resolved_user != rec.get("username", ""):
                 break
         return resolved_user, secret_str
+
+    def iter_decrypted_chrome_credentials(self) -> list[dict[str, Any]]:
+        """Export decrypted Chrome logins for internal Python callers (e.g. HarmonyVaultSync).
+
+        NEVER call from `status()` or `lookup()`, and NEVER write decrypted passwords to audit logs.
+        """
+        dbs = self._iter_chrome_login_dbs_with_roots()
+        if not dbs:
+            return []
+
+        safe_secret = _get_chrome_safe_storage_secret(cmd_runner=self.cmd_runner)
+        deduped: dict[tuple[str, str], tuple[tuple[int, int], dict[str, Any]]] = {}
+
+        for _chrome_root, db_path in dbs:
+            cleanup_paths: list[Path] = []
+            conn: sqlite3.Connection | None = None
+            try:
+                tmp_db, cleanup_paths = _copy_sqlite_to_temp_0600(db_path)
+                conn = sqlite3.connect(str(tmp_db))
+                cur = conn.cursor()
+
+                meta_version = 43
+                try:
+                    cur.execute("SELECT value FROM meta WHERE key = 'version'")
+                    meta_row = cur.fetchone()
+                    if meta_row is not None:
+                        meta_version = int(meta_row[0])
+                except (sqlite3.Error, ValueError, TypeError):
+                    meta_version = 43
+
+                cur.execute("PRAGMA table_info(logins)")
+                cols = {str(r[1]) for r in cur.fetchall()}
+                if not {"origin_url", "username_value", "password_value"}.issubset(cols):
+                    continue
+
+                signon_expr = "signon_realm" if "signon_realm" in cols else "''"
+                blacklist_expr = (
+                    "COALESCE(blacklisted_by_user, 0)" if "blacklisted_by_user" in cols else "0"
+                )
+                pw_mod_expr = (
+                    "COALESCE(date_password_modified, 0)"
+                    if "date_password_modified" in cols
+                    else "0"
+                )
+                last_used_expr = (
+                    "COALESCE(date_last_used, 0)" if "date_last_used" in cols else "0"
+                )
+
+                cur.execute(
+                    f"""
+                    SELECT origin_url, {signon_expr}, username_value, password_value, {pw_mod_expr}, {last_used_expr}
+                    FROM logins
+                    WHERE password_value IS NOT NULL
+                      AND length(password_value) > 0
+                      AND {blacklist_expr} = 0
+                    """
+                )
+                for (
+                    origin_url,
+                    signon_realm,
+                    row_user,
+                    raw_blob,
+                    date_pw_mod,
+                    date_last_used,
+                ) in cur.fetchall():
+                    origin_str = str(origin_url or "")
+                    realm_str = str(signon_realm or "")
+                    host = _extract_host(origin_str) or _extract_host(realm_str)
+                    if not host or raw_blob is None:
+                        continue
+
+                    ciphertext = (
+                        bytes(raw_blob)
+                        if isinstance(raw_blob, (bytes, bytearray, memoryview))
+                        else str(raw_blob).encode("utf-8")
+                    )
+                    if not ciphertext:
+                        continue
+
+                    try:
+                        password_str = decrypt_chromium_v11(
+                            ciphertext,
+                            safe_secret,
+                            meta_version,
+                            openssl_bin=self.openssl_bin,
+                        )
+                    except (ValueError, UnicodeDecodeError):
+                        continue
+
+                    if not password_str:
+                        continue
+
+                    username_str = str(row_user or "")
+                    pw_mod_int = int(date_pw_mod or 0)
+                    last_used_int = int(date_last_used or 0)
+                    score = (pw_mod_int, last_used_int)
+                    key = (host, username_str)
+                    existing = deduped.get(key)
+                    if existing is None or score > existing[0]:
+                        deduped[key] = (
+                            score,
+                            {
+                                "domain": host,
+                                "username": username_str,
+                                "password": password_str,
+                                "originUrl": origin_str,
+                                "signonRealm": realm_str,
+                                "dateLastUsed": last_used_int,
+                            },
+                        )
+            except (sqlite3.Error, OSError):
+                continue
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                for p in cleanup_paths:
+                    try:
+                        p.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+        return [
+            item[1]
+            for item in sorted(
+                deduped.values(),
+                key=lambda pair: (pair[1]["domain"], pair[1]["username"]),
+            )
+        ]
 
     def _resolve_locator(self, handle: str, source: str, handle_domain: str) -> dict[str, Any]:
         if handle in self._handle_registry:
@@ -1085,9 +1327,24 @@ class VaultChain:
         return total
 
     def _count_pass_entries(self) -> int:
-        if not self.pass_dir.is_dir():
+        return len(iter_vault_pass_gpg_files(self.pass_dir))
+
+    def _count_pass_subtree_entries(self, subdir: str) -> int:
+        target = self.pass_dir / subdir
+        if not target.is_dir():
             return 0
-        return sum(1 for p in self.pass_dir.rglob("*.gpg") if p.is_file())
+        count = 0
+        for gpg_file in target.rglob("*.gpg"):
+            try:
+                if not gpg_file.is_file():
+                    continue
+                rel_parts = gpg_file.relative_to(target).parts
+            except (OSError, ValueError):
+                continue
+            if any(part.startswith(".") for part in rel_parts):
+                continue
+            count += 1
+        return count
 
     def status(self) -> dict[str, Any]:
         """Return VaultChain health and non-decrypted entry counts."""
@@ -1098,7 +1355,14 @@ class VaultChain:
         )
         unlocked = self._check_ksecretd_unlocked()
         chrome_logins = self._count_chrome_logins()
-        pass_entries = self._count_pass_entries()
+        pass_files = iter_vault_pass_gpg_files(self.pass_dir)
+        pass_entries = len(pass_files)
+        vault_entries = self._count_pass_subtree_entries("vault")
+        totp_entries = self._count_pass_subtree_entries("totp")
+        pass_available = bool(
+            self.pass_dir.is_dir()
+            and ((self.pass_dir / ".gpg-id").is_file() or pass_entries > 0 or totp_entries > 0)
+        )
         return {
             "primary": "chrome-ksecretd",
             "fallback": "pass",
@@ -1107,7 +1371,10 @@ class VaultChain:
             "chromeCount": chrome_logins,
             "passEntryCount": pass_entries,
             "passCount": pass_entries,
+            "vaultEntries": vault_entries,
+            "totpEntries": totp_entries,
+            "passDir": str(self.pass_dir),
             "chromeAvailable": bool(self._chrome_config_roots()),
-            "passAvailable": self.pass_dir.is_dir(),
+            "passAvailable": pass_available,
             "escaped": escape_state["escaped"],
         }

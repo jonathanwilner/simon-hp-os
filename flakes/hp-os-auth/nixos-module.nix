@@ -263,6 +263,35 @@ in
       default = defaultAllowlistRules;
       description = "Default relying-party passkey allowlist rules for HP, Microsoft, and Google.";
     };
+
+    tpmWalletEnroll = {
+      enable = lib.mkEnableOption "guarded, idempotent TPM 2.0 Owner-hierarchy KDE Wallet enrollment from an agenix secret file";
+
+      user = lib.mkOption {
+        type = lib.types.str;
+        default = cfg.user;
+        defaultText = lib.literalExpression "config.services.hpOsAuth.user";
+        description = "Unprivileged user whose ~/.local/state/hpos-auth/kdewallet.tpm2.* blobs are sealed.";
+      };
+
+      passwordFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Path to root-readable secret file (e.g. config.age.secrets.<host>-kwallet-password.path), passed safely via systemd LoadCredential.";
+      };
+
+      verifyUnseal = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Immediately unseal from the TPM after sealing and verify a 56/56-byte match.";
+      };
+
+      rollbackOnFailure = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Automatically remove sealed TPM blobs (clear-wallet-seal) if sealing or verification fails.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -277,6 +306,14 @@ in
           {
             assertion = cfg.user != "root";
             message = "services.hpOsAuth.user must be an unprivileged desktop user, never root.";
+          }
+          {
+            assertion = (!cfg.tpmWalletEnroll.enable) || (cfg.tpmWalletEnroll.passwordFile != null);
+            message = "services.hpOsAuth.tpmWalletEnroll.passwordFile must be set when tpmWalletEnroll.enable = true.";
+          }
+          {
+            assertion = (!cfg.tpmWalletEnroll.enable) || (cfg.tpmWalletEnroll.user != "root");
+            message = "services.hpOsAuth.tpmWalletEnroll.user must be an unprivileged desktop user, never root.";
           }
         ];
 
@@ -305,6 +342,8 @@ in
           cfg.package
           pkgs.tpm2-tools
           pkgs.libsecret
+          pkgs.age
+          pkgs.mkpasswd
         ];
 
         environment.sessionVariables = {
@@ -314,6 +353,8 @@ in
           HPOS_AUTH_TPM_HIERARCHY = "ESYS_TR_RH_OWNER";
           HPOS_AUTH_NO_PCR7 = "1";
           PASSLESS_ALLOWLIST_FILE = "/home/${cfg.user}/.config/hpos-auth/allowlist.json";
+          HPOS_PASS_DIR = lib.mkDefault "/home/${cfg.user}/.local/share/passless/password-store";
+          HPOS_PASS_GNUPGHOME = lib.mkDefault "/home/${cfg.user}/.local/share/passless/gnupg";
         };
       }
 
@@ -321,6 +362,57 @@ in
       (lib.mkIf (cfg.enableBootEscapeEntry && config.boot.loader.systemd-boot.enable) {
         system.activationScripts.hposAuthBootEscape.text = bootEscapeScript;
         boot.loader.systemd-boot.extraInstallCommands = lib.mkAfter bootEscapeScript;
+      })
+
+      # 4. Guarded, Idempotent TPM 2.0 Wallet Enrollment from an agenix Secret File (LoadCredential)
+      (lib.mkIf cfg.tpmWalletEnroll.enable {
+        users.users.${cfg.tpmWalletEnroll.user}.extraGroups = [ "tss" ];
+
+        systemd.tmpfiles.rules = [
+          "d /home/${cfg.tpmWalletEnroll.user}/.local/state/hpos-auth 0700 ${cfg.tpmWalletEnroll.user} users -"
+          "d /home/${cfg.tpmWalletEnroll.user}/.local/share/kwalletd 0700 ${cfg.tpmWalletEnroll.user} users -"
+        ];
+
+        systemd.services."hpos-tpm-wallet-enroll-${cfg.tpmWalletEnroll.user}" = {
+          description = "Guarded TPM 2.0 Owner-hierarchy KDE Wallet enrollment for ${cfg.tpmWalletEnroll.user} (No PCR 7)";
+          wantedBy = [ "multi-user.target" ];
+          after = [
+            "local-fs.target"
+            "systemd-udev-settle.service"
+          ];
+          unitConfig = {
+            ConditionKernelCommandLine = "!hpos.auth=off";
+            ConditionPathExists = [
+              cfg.tpmDevice
+              cfg.tpmWalletEnroll.passwordFile
+              "!/var/lib/hpos-auth/DISABLED"
+              "!/home/${cfg.tpmWalletEnroll.user}/.config/hpos-auth/DISABLED"
+            ];
+          };
+          serviceConfig = {
+            Type = "oneshot";
+            User = cfg.tpmWalletEnroll.user;
+            SupplementaryGroups = [ "tss" ];
+            LoadCredential = "wallet-password:${cfg.tpmWalletEnroll.passwordFile}";
+            Environment = [
+              "HPOS_AUTH_TPM_DEVICE=${cfg.tpmDevice}"
+              "HPOS_AUTH_TPM_HIERARCHY=ESYS_TR_RH_OWNER"
+              "HPOS_AUTH_NO_PCR7=1"
+            ];
+            ExecStart = lib.concatStringsSep " " (
+              [ "${cfg.package}/bin/hp-os-auth-tpm-enroll-guard" ]
+              ++ lib.optional (!cfg.tpmWalletEnroll.verifyUnseal) "--no-verify"
+              ++ lib.optional (!cfg.tpmWalletEnroll.rollbackOnFailure) "--no-rollback"
+            );
+            NoNewPrivileges = true;
+            PrivateTmp = true;
+            ProtectSystem = "strict";
+            ReadWritePaths = [
+              "/home/${cfg.tpmWalletEnroll.user}/.local/state/hpos-auth"
+              "/home/${cfg.tpmWalletEnroll.user}/.local/share/kwalletd"
+            ];
+          };
+        };
       })
     ]
   );

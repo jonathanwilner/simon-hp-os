@@ -9,7 +9,7 @@
 </head>
 <body>
   <div class="hpos-shell" id="hpos-shell">
-    <!-- Top Bar: Wayland Optical Chrome Strip -->
+    <!-- Top Bar: Wayland Optical Chrome Strip (Zero Apple/Windows Chrome) -->
     <header class="wayland-topbar specular-card" aria-label="Control Center Status Bar">
       <div class="topbar-brand">
         <span class="wl-pill wl-pill-focus" title="Active Wayland Tiling Surface">
@@ -41,93 +41,238 @@
           <span class="cap-indicator" aria-hidden="true"></span>
           <span id="cap-escape-text">ESCAPE VALVE: ARMED</span>
         </span>
+        <button
+          type="button"
+          class="theme-capsule-btn font-mono"
+          id="theme-toggle-btn"
+          aria-label="Toggle Light and Dark Theme (切换深浅主题)"
+          aria-pressed="false"
+          title="Switch HarmonyOS 7 Immersive Light Sense theme (?theme=light|dark)"
+        >
+          <span class="theme-dot" aria-hidden="true"></span>
+          <span id="theme-toggle-text">DARK · 深色</span>
+        </button>
       </div>
     </header>
 
     <!-- Main 2-Column Niri Wayland Tiling Workspace -->
     <main class="workspace-grid">
-      <!-- Left/Main Column: Unattended Passkey Allowlist Manager -->
-      <section class="wayland-surface allowlist-panel specular-card" aria-labelledby="allowlist-heading">
-        <div class="surface-header">
-          <div class="surface-header-left">
-            <span class="wl-pill font-mono">wl://surf-allowlist · seat0</span>
-            <h2 class="surface-title font-gold" id="allowlist-heading">UNATTENDED PASSKEY ALLOWLIST MANAGER</h2>
-            <span class="rule-counter font-mono" id="allowlist-summary-badge">12 / 12 ACTIVE</span>
-          </div>
-          <div class="surface-header-right">
-            <button type="button" class="btn btn-subtle btn-xs" id="reset-defaults-btn" title="Restore default HP, Microsoft, and Google allowlist rules while preserving custom domains">
-              RESTORE DEFAULTS
-            </button>
-            <label class="master-switch-wrap" for="global-unattended-toggle">
-              <span class="master-switch-label">Unattended Passkey Sign-In</span>
-              <input type="checkbox" id="global-unattended-toggle" class="sr-only" checked>
-              <span class="gmt-switch" aria-hidden="true"></span>
-            </label>
-          </div>
-        </div>
-
-        <!-- Quick Add Domain + Dry-Run RP Tester Controls -->
-        <div class="allowlist-controls-grid">
-          <!-- Quick Add Domain Bar -->
-          <form class="recessed-well control-form" id="add-domain-form" autocomplete="off">
-            <div class="well-label-row">
-              <span class="well-title">QUICK ADD RELYING PARTY DOMAIN</span>
-              <span class="well-hint font-mono">0 ms atomic passless reload</span>
+      <!-- Left/Primary Column: Passkey Allowlist, TOTP Authenticator, and Idiomatic Nix Password Sync Rotation -->
+      <div class="primary-stack">
+        <!-- Surface: Unattended Passkey Allowlist Manager -->
+        <section class="wayland-surface allowlist-panel specular-card" aria-labelledby="allowlist-heading">
+          <div class="surface-header">
+            <div class="surface-header-left">
+              <span class="wl-pill font-mono">wl://surf-allowlist · seat0</span>
+              <h2 class="surface-title font-gold" id="allowlist-heading">UNATTENDED PASSKEY ALLOWLIST MANAGER</h2>
+              <span class="rule-counter font-mono" id="allowlist-summary-badge">12 / 12 ACTIVE</span>
             </div>
-            <div class="quick-add-row">
+            <div class="surface-header-right">
+              <button type="button" class="btn btn-subtle btn-xs" id="reset-defaults-btn" title="Restore default HP, Microsoft, and Google allowlist rules while preserving custom domains">
+                RESTORE DEFAULTS
+              </button>
+              <label class="master-switch-wrap" for="global-unattended-toggle">
+                <span class="master-switch-label">Unattended Passkey Sign-In</span>
+                <input type="checkbox" id="global-unattended-toggle" class="sr-only" checked>
+                <span class="gmt-switch" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Quick Add Domain + Dry-Run RP Tester Controls -->
+          <div class="allowlist-controls-grid">
+            <!-- Quick Add Domain Bar -->
+            <form class="recessed-well control-form" id="add-domain-form" autocomplete="off">
+              <div class="well-label-row">
+                <span class="well-title">QUICK ADD RELYING PARTY DOMAIN</span>
+                <span class="well-hint font-mono">0 ms atomic passless reload</span>
+              </div>
+              <div class="quick-add-row">
+                <input
+                  type="text"
+                  id="add-domain-input"
+                  class="gmt-input font-mono"
+                  placeholder="Domain e.g. workday.com"
+                  aria-label="Domain to add to passkey allowlist"
+                  required
+                >
+                <select id="add-group-select" class="gmt-select" aria-label="Domain group">
+                  <option value="Custom" selected>Custom</option>
+                  <option value="HP">HP</option>
+                  <option value="Microsoft">Microsoft</option>
+                  <option value="Google">Google</option>
+                </select>
+                <label class="checkbox-pill" for="add-subdomains-check">
+                  <input type="checkbox" id="add-subdomains-check" checked>
+                  <span class="font-mono">Include *.subdomains</span>
+                </label>
+                <button type="submit" class="btn btn-gold" id="add-domain-btn">+ ADD DOMAIN</button>
+              </div>
+            </form>
+
+            <!-- Dry-Run RP Tester -->
+            <form class="recessed-well control-form" id="test-rp-form" autocomplete="off">
+              <div class="well-label-row">
+                <span class="well-title">DRY-RUN RP POLICY TESTER</span>
+                <span class="verdict-badge tone-neutral font-mono" id="test-verdict-badge">READY · ENTER RP ID</span>
+              </div>
+              <div class="tester-row">
+                <input
+                  type="text"
+                  id="test-rp-input"
+                  class="gmt-input font-mono"
+                  placeholder="Test RP ID e.g. login.ext.hp.com"
+                  aria-label="Test Relying Party ID"
+                >
+                <label class="checkbox-pill" for="test-reg-check" title="Test WebAuthn MakeCredential registration instead of GetAssertion sign-in">
+                  <input type="checkbox" id="test-reg-check">
+                  <span class="font-mono">Registration</span>
+                </label>
+                <button type="submit" class="btn btn-ice" id="test-rp-btn">TEST RP</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Grouped Domain Cards (HP, Microsoft, Google, Custom) -->
+          <div class="domain-groups-scroll" id="domain-groups-container" aria-live="polite">
+            <!-- Populated dynamically by app.js -->
+          </div>
+        </section>
+
+        <!-- New Surface 2: TOTP Authenticator · RFC 6238 / pass-otp -->
+        <section class="wayland-surface totp-panel specular-card" id="totp-card" aria-labelledby="totp-heading">
+          <div class="surface-header compact-header">
+            <div class="surface-header-left">
+              <span class="wl-pill font-mono">wl://surf-totp · seat0</span>
+              <h2 class="surface-title font-gold" id="totp-heading">TOTP AUTHENTICATOR · RFC 6238 / PASS-OTP</h2>
+            </div>
+            <span class="policy-tag tone-ice font-mono" id="totp-count-badge">0 ENROLLED · 0 SEED BYTES EXPOSED</span>
+          </div>
+
+          <form class="recessed-well control-form" id="totp-add-form" autocomplete="off">
+            <div class="well-label-row">
+              <span class="well-title">ENROLL TOTP SECRET OR OTPAUTH:// URI</span>
+              <span class="well-hint font-mono">GPG-sealed in pass-otp · Base32 seed never returned over HTTP</span>
+            </div>
+            <div class="totp-add-row">
               <input
                 type="text"
-                id="add-domain-input"
+                id="totp-domain-input"
                 class="gmt-input font-mono"
-                placeholder="Domain e.g. workday.com"
-                aria-label="Domain to add to passkey allowlist"
+                placeholder="Domain e.g. github.com"
+                aria-label="TOTP service domain"
                 required
               >
-              <select id="add-group-select" class="gmt-select" aria-label="Domain group">
-                <option value="Custom" selected>Custom</option>
-                <option value="HP">HP</option>
-                <option value="Microsoft">Microsoft</option>
-                <option value="Google">Google</option>
-              </select>
-              <label class="checkbox-pill" for="add-subdomains-check">
-                <input type="checkbox" id="add-subdomains-check" checked>
-                <span class="font-mono">Include *.subdomains</span>
-              </label>
-              <button type="submit" class="btn btn-gold" id="add-domain-btn">+ ADD DOMAIN</button>
-            </div>
-          </form>
-
-          <!-- Dry-Run RP Tester -->
-          <form class="recessed-well control-form" id="test-rp-form" autocomplete="off">
-            <div class="well-label-row">
-              <span class="well-title">DRY-RUN RP POLICY TESTER</span>
-              <span class="verdict-badge tone-neutral font-mono" id="test-verdict-badge">READY · ENTER RP ID</span>
-            </div>
-            <div class="tester-row">
               <input
                 type="text"
-                id="test-rp-input"
+                id="totp-account-input"
                 class="gmt-input font-mono"
-                placeholder="Test RP ID e.g. login.ext.hp.com"
-                aria-label="Test Relying Party ID"
+                placeholder="Account (optional)"
+                aria-label="TOTP account identifier"
               >
-              <label class="checkbox-pill" for="test-reg-check" title="Test WebAuthn MakeCredential registration instead of GetAssertion sign-in">
-                <input type="checkbox" id="test-reg-check">
-                <span class="font-mono">Registration</span>
-              </label>
-              <button type="submit" class="btn btn-ice" id="test-rp-btn">TEST RP</button>
+              <input
+                type="password"
+                id="totp-secret-input"
+                class="gmt-input font-mono"
+                placeholder="otpauth://totp/... or Base32 secret"
+                aria-label="otpauth URI or Base32 TOTP secret"
+                autocomplete="new-password"
+                required
+              >
+              <button type="submit" class="btn btn-gold" id="totp-add-btn">+ ADD TOTP</button>
             </div>
           </form>
-        </div>
 
-        <!-- Grouped Domain Cards (HP, Microsoft, Google, Custom) -->
-        <div class="domain-groups-scroll" id="domain-groups-container" aria-live="polite">
-          <!-- Populated dynamically by app.js -->
-        </div>
-      </section>
+          <div class="totp-entries-list" id="totp-entries-list" aria-live="polite">
+            <div class="recessed-well muted-text font-mono">
+              No TOTP authenticators enrolled yet. Add an otpauth://totp/... URI or Base32 secret above.
+            </div>
+          </div>
+        </section>
 
-      <!-- Right Column: 4 Stacked Operational Cards -->
-      <aside class="ops-stack" aria-label="Local FIDO2 Passkeys, Hardware Security, Vault Chain, and Escape Controls">
+        <!-- New Surface 3: OS & KDE Wallet Password Sync Rotation (Idiomatic Nix) -->
+        <section class="wayland-surface pw-rotate-panel specular-card" id="pw-rotate-card" aria-labelledby="pw-rotate-heading">
+          <div class="surface-header compact-header">
+            <div class="surface-header-left">
+              <span class="wl-pill font-mono">wl://surf-pw-rotate · seat0</span>
+              <h2 class="surface-title font-gold" id="pw-rotate-heading">OS &amp; KDE WALLET PASSWORD SYNC ROTATION (IDIOMATIC NIX)</h2>
+            </div>
+            <span class="policy-tag tone-gold font-mono" id="pw-oss-stack-tag">userborn · agenix · mkpasswd · TPM 2.0 Owner</span>
+          </div>
+
+          <div class="telemetry-pills font-mono">
+            <span class="telemetry-pill" id="pw-os-hash-pill">jonathan-password-hash.age: CHECKING</span>
+            <span class="telemetry-pill" id="pw-wallet-age-pill">armstrong-kwallet-password.age: CHECKING</span>
+            <span class="telemetry-pill" id="pw-tpm-guard-pill">TPM 2.0 Rollback Guard: CHECKING</span>
+          </div>
+
+          <form class="recessed-well control-form" id="pw-rotate-form" autocomplete="off">
+            <div class="well-label-row">
+              <span class="well-title">ATOMIC DECLARATIVE PASSWORD ROTATION</span>
+              <span class="well-hint font-mono">Wipes memory buffers immediately · 0 plaintext on disk</span>
+            </div>
+            <div class="pw-inputs-grid">
+              <input
+                type="password"
+                id="pw-current-input"
+                class="gmt-input"
+                placeholder="Current Password"
+                aria-label="Current OS and KDE Wallet password"
+                autocomplete="current-password"
+                required
+              >
+              <input
+                type="password"
+                id="pw-new-input"
+                class="gmt-input"
+                placeholder="New Password (min 8 chars)"
+                aria-label="New OS and KDE Wallet password"
+                minlength="8"
+                autocomplete="new-password"
+                required
+              >
+              <input
+                type="password"
+                id="pw-confirm-input"
+                class="gmt-input"
+                placeholder="Confirm New Password"
+                aria-label="Confirm new OS and KDE Wallet password"
+                minlength="8"
+                autocomplete="new-password"
+                required
+              >
+            </div>
+            <div class="pw-options-row">
+              <label class="checkbox-pill" for="pw-update-agenix-check">
+                <input type="checkbox" id="pw-update-agenix-check" checked>
+                <span class="font-mono">Update agenix .age secrets</span>
+              </label>
+              <label class="checkbox-pill" for="pw-verify-tpm-check">
+                <input type="checkbox" id="pw-verify-tpm-check" checked>
+                <span class="font-mono">Verify current TPM seal</span>
+              </label>
+              <button type="submit" class="btn btn-gold" id="pw-rotate-btn">ROTATE &amp; SYNC PASSWORD</button>
+            </div>
+          </form>
+
+          <div class="recessed-well pw-result-well" id="pw-rotate-result">
+            <div class="pw-steps-row font-mono" id="pw-steps-badges">
+              <span class="rp-chip">userborn</span>
+              <span class="rp-chip">agenix</span>
+              <span class="rp-chip">mkpasswd (yescrypt)</span>
+              <span class="rp-chip">TPM 2.0 Owner</span>
+            </div>
+            <div class="recovery-row pw-cmd-row">
+              <span class="recovery-kind">Activate</span>
+              <code class="recovery-cmd font-mono" id="pw-activation-cmd">nom-tmux deploy-armstrong -- sudo armstrong-deploy-root switch</code>
+              <button type="button" class="btn btn-copy font-mono" id="pw-copy-cmd-btn">COPY</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Stacked Operational Cards -->
+      <aside class="ops-stack" aria-label="Local FIDO2 Passkeys, Hardware Security, Vault Chain, HarmonyOS Sync, and Escape Controls">
         <!-- Card 0: Local FIDO2 Passkeys (passless — GFW-Proof / Offline) -->
         <section class="wayland-surface ops-card passless-card specular-card" id="passless-card" aria-labelledby="passless-heading">
           <div class="surface-header compact-header">
@@ -284,6 +429,69 @@
           <div class="recessed-well lookup-result-well font-mono" id="vault-lookup-result">
             <span class="muted-text">Opaque handle broker · 0 secret bytes exposed to user space or LLM</span>
           </div>
+        </section>
+
+        <!-- New Surface 1: Chrome -> Fleet pass & HarmonyOS Vault Sync -->
+        <section class="wayland-surface ops-card harmony-sync-card specular-card" id="harmony-sync-card" aria-labelledby="harmony-sync-heading">
+          <div class="surface-header compact-header">
+            <div class="surface-header-left">
+              <span class="wl-pill font-mono">wl://surf-harmony-sync · seat0</span>
+              <h2 class="surface-title font-gold" id="harmony-sync-heading">CHROME → FLEET PASS &amp; HARMONYOS VAULT SYNC</h2>
+            </div>
+            <span class="policy-tag tone-ice font-mono" id="harmony-phone-badge">PHONE: CHECKING</span>
+          </div>
+
+          <p class="surface-subtitle">
+            Syncs encrypted <span class="font-mono">.gpg</span> entries to <span class="font-mono">com.thewilners.passless</span> (<span class="font-mono">jonathanwilner/passless-store</span>); Huawei Cloud Web exposes no third-party Password Vault API.
+          </p>
+
+          <div class="telemetry-pills font-mono">
+            <span class="telemetry-pill" id="harmony-git-pill">passless-store: CHECKING</span>
+            <span class="telemetry-pill" id="harmony-vault-count-pill">vault/: 0</span>
+            <span class="telemetry-pill" id="harmony-recipients-pill">recipients: armstrong · slazenger · goran · krickstein</span>
+          </div>
+
+          <div class="harmony-sync-actions">
+            <button type="button" class="btn btn-ice btn-sm" id="vault-sync-local-btn">
+              SYNC CHROME → PASS FALLBACK
+            </button>
+            <button type="button" class="btn btn-gold btn-sm" id="vault-sync-push-btn">
+              SYNC &amp; PUSH TO HARMONYOS
+            </button>
+          </div>
+
+          <div class="recessed-well lookup-result-well font-mono" id="harmony-sync-result">
+            <span class="muted-text">Ready to encrypt Chrome logins for fleet hosts and HarmonyOS companion vault.</span>
+          </div>
+
+          <details class="recessed-well harmony-enroll-details" id="harmony-enroll-details">
+            <summary class="well-title details-summary">Enroll HarmonyOS Companion Public Key (.asc)</summary>
+            <form class="control-form harmony-enroll-form" id="harmony-enroll-form" autocomplete="off">
+              <input
+                type="text"
+                id="harmony-recipient-name"
+                class="gmt-input font-mono"
+                placeholder="Companion name e.g. pura-harmony"
+                aria-label="HarmonyOS companion recipient name"
+                required
+              >
+              <textarea
+                id="harmony-recipient-pubkey"
+                class="gmt-textarea font-mono"
+                rows="3"
+                placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----"
+                aria-label="Armored PGP public key (.asc)"
+                required
+              ></textarea>
+              <div class="ops-actions-row">
+                <label class="checkbox-pill" for="harmony-enroll-push-check">
+                  <input type="checkbox" id="harmony-enroll-push-check">
+                  <span class="font-mono">Push to passless-store</span>
+                </label>
+                <button type="submit" class="btn btn-gold btn-sm" id="harmony-enroll-btn">ENROLL RECIPIENT</button>
+              </div>
+            </form>
+          </details>
         </section>
 
         <!-- Card 3: Emergency Escape Valve & Reboot Recovery -->

@@ -3,9 +3,12 @@
 
   const csrfMeta = document.querySelector('meta[name="hpos-csrf"]');
   const csrfToken = csrfMeta ? csrfMeta.getAttribute("content") || "" : "";
+  const THEME_STORAGE_KEY = "hpos-auth-theme";
 
   const els = {
     hostBadge: document.getElementById("host-badge"),
+    themeToggleBtn: document.getElementById("theme-toggle-btn"),
+    themeToggleText: document.getElementById("theme-toggle-text"),
     capPassless: document.getElementById("cap-passless"),
     capPasslessText: document.getElementById("cap-passless-text"),
     capAllowlist: document.getElementById("cap-allowlist"),
@@ -50,6 +53,40 @@
     vaultLookupForm: document.getElementById("vault-lookup-form"),
     vaultDomainInput: document.getElementById("vault-domain-input"),
     vaultLookupResult: document.getElementById("vault-lookup-result"),
+    // HarmonyOS Vault Sync surface
+    harmonyPhoneBadge: document.getElementById("harmony-phone-badge"),
+    harmonyGitPill: document.getElementById("harmony-git-pill"),
+    harmonyVaultCountPill: document.getElementById("harmony-vault-count-pill"),
+    harmonyRecipientsPill: document.getElementById("harmony-recipients-pill"),
+    vaultSyncLocalBtn: document.getElementById("vault-sync-local-btn"),
+    vaultSyncPushBtn: document.getElementById("vault-sync-push-btn"),
+    harmonySyncResult: document.getElementById("harmony-sync-result"),
+    harmonyEnrollForm: document.getElementById("harmony-enroll-form"),
+    harmonyRecipientName: document.getElementById("harmony-recipient-name"),
+    harmonyRecipientPubkey: document.getElementById("harmony-recipient-pubkey"),
+    harmonyEnrollPushCheck: document.getElementById("harmony-enroll-push-check"),
+    // TOTP Authenticator surface
+    totpCountBadge: document.getElementById("totp-count-badge"),
+    totpAddForm: document.getElementById("totp-add-form"),
+    totpDomainInput: document.getElementById("totp-domain-input"),
+    totpAccountInput: document.getElementById("totp-account-input"),
+    totpSecretInput: document.getElementById("totp-secret-input"),
+    totpEntriesList: document.getElementById("totp-entries-list"),
+    // Password Sync Rotation surface
+    pwOssStackTag: document.getElementById("pw-oss-stack-tag"),
+    pwOsHashPill: document.getElementById("pw-os-hash-pill"),
+    pwWalletAgePill: document.getElementById("pw-wallet-age-pill"),
+    pwTpmGuardPill: document.getElementById("pw-tpm-guard-pill"),
+    pwRotateForm: document.getElementById("pw-rotate-form"),
+    pwCurrentInput: document.getElementById("pw-current-input"),
+    pwNewInput: document.getElementById("pw-new-input"),
+    pwConfirmInput: document.getElementById("pw-confirm-input"),
+    pwUpdateAgenixCheck: document.getElementById("pw-update-agenix-check"),
+    pwVerifyTpmCheck: document.getElementById("pw-verify-tpm-check"),
+    pwStepsBadges: document.getElementById("pw-steps-badges"),
+    pwActivationCmd: document.getElementById("pw-activation-cmd"),
+    pwCopyCmdBtn: document.getElementById("pw-copy-cmd-btn"),
+    // Escape & Audit
     escapeCardTag: document.getElementById("escape-card-tag"),
     escapeToggleBtn: document.getElementById("escape-toggle-btn"),
     auditCountBadge: document.getElementById("audit-count-badge"),
@@ -59,6 +96,59 @@
   };
 
   let currentState = null;
+  // Active ephemeral TOTP code state keyed by "domain|account"
+  const activeTotpCodes = new Map();
+  let totpTickTimer = null;
+
+  // --- HarmonyOS 7 Light / Dark Theme Management (?theme=light|dark + localStorage + prefers-color-scheme) ---
+  function resolveInitialTheme() {
+    try {
+      const params = new URLSearchParams(window.location.search || "");
+      const qTheme = (params.get("theme") || "").trim().toLowerCase();
+      if (qTheme === "light" || qTheme === "dark") {
+        try {
+          window.localStorage.setItem(THEME_STORAGE_KEY, qTheme);
+        } catch (_) {}
+        return qTheme;
+      }
+    } catch (_) {}
+
+    try {
+      const saved = (window.localStorage.getItem(THEME_STORAGE_KEY) || "").trim().toLowerCase();
+      if (saved === "light" || saved === "dark") {
+        return saved;
+      }
+    } catch (_) {}
+
+    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+      return "light";
+    }
+    return "dark";
+  }
+
+  function applyTheme(theme) {
+    const normalized = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", normalized);
+    if (els.themeToggleText) {
+      els.themeToggleText.textContent = normalized === "light" ? "LIGHT · 浅色" : "DARK · 深色";
+    }
+    if (els.themeToggleBtn) {
+      els.themeToggleBtn.setAttribute("aria-pressed", normalized === "light" ? "true" : "false");
+    }
+  }
+
+  applyTheme(resolveInitialTheme());
+
+  if (els.themeToggleBtn) {
+    els.themeToggleBtn.addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+      const next = cur === "light" ? "dark" : "light";
+      applyTheme(next);
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch (_) {}
+    });
+  }
 
   function showToast(msg, isError = false) {
     if (!els.statusToast) return;
@@ -100,6 +190,17 @@
     if (!el) return;
     el.classList.remove("tone-green", "tone-ice", "tone-gold", "tone-crimson", "tone-neutral");
     el.classList.add(`tone-${tone}`);
+  }
+
+  function formatTotpDigits(codeStr) {
+    const clean = String(codeStr || "").replace(/\s+/g, "");
+    if (clean.length === 6) {
+      return `${clean.slice(0, 3)} ${clean.slice(3)}`;
+    }
+    if (clean.length === 8) {
+      return `${clean.slice(0, 4)} ${clean.slice(4)}`;
+    }
+    return clean;
   }
 
   function renderAllowlist(allowlist) {
@@ -187,7 +288,7 @@
         const rmBtn = document.createElement("button");
         rmBtn.type = "button";
         rmBtn.className = "btn-remove-rule font-mono";
-        rmBtn.textContent = "×";
+        rmBtn.textContent = "DEL";
         rmBtn.title = `Remove ${rule.domain}`;
         rmBtn.addEventListener("click", async () => {
           try {
@@ -309,7 +410,7 @@
     if (!tpm) return;
     const devOk = Boolean(tpm.devicePresent || tpm.tpmAvailable);
     const enrolled = Boolean(tpm.enrolled);
-    const ksecOpen = Boolean(vault && vault.ksecretdUnlocked);
+    const ksecOpen = Boolean((vault && vault.ksecretdUnlocked) || tpm.ksecretdOpen);
 
     els.tpmDevPill.textContent = `${tpm.tpmDevice || "/dev/tpmrm0"}: ${devOk ? "READY" : "ABSENT"}`;
     els.tpmKsecretPill.textContent = `ksecretd: ${ksecOpen ? "UNLOCKED" : "LOCKED"}`;
@@ -329,6 +430,276 @@
     els.vaultPassCount.textContent = String(vault.passEntryCount ?? 0);
     els.vaultPassStatus.textContent = vault.passAvailable === false ? "FALLBACK · N/A" : "FALLBACK · READY";
     els.capVaultText.textContent = `PRIMARY: ${(vault.primary || "CHROME/KSECRETD").toUpperCase()} → ${(vault.fallback || "PASS").toUpperCase()}`;
+  }
+
+  function renderHarmonyVault(hv) {
+    if (!hv || typeof hv !== "object") return;
+    const gitRepo = Boolean(hv.gitRepo);
+    const gitDirty = Boolean(hv.gitDirty);
+    const vaultCnt = Number(hv.vaultEntryCount || 0);
+    const totpCnt = Number(hv.totpEntryCount || 0);
+    const fido2Cnt = Number(hv.fido2EntryCount || 0);
+    const rawRecipients = Array.isArray(hv.recipients) && hv.recipients.length > 0
+      ? hv.recipients
+      : ["armstrong", "slazenger", "goran", "krickstein"];
+    const recipientNames = rawRecipients
+      .map((r) => (r && typeof r === "object" ? String(r.name || "") : String(r || "")))
+      .filter(Boolean);
+    const displayRecipients = recipientNames.length > 0
+      ? recipientNames
+      : ["armstrong", "slazenger", "goran", "krickstein"];
+    const fpCount = Number(hv.fingerprintCount || displayRecipients.length);
+    const phoneEnrolled = Boolean(hv.harmonyPhoneEnrolled);
+
+    if (els.harmonyGitPill) {
+      const gitState = !gitRepo ? "NO GIT REPO" : gitDirty ? "DIRTY · UNCOMMITTED" : "CLEAN · GIT READY";
+      els.harmonyGitPill.textContent = `passless-store: ${gitState}`;
+    }
+    if (els.harmonyVaultCountPill) {
+      els.harmonyVaultCountPill.textContent = `vault/: ${vaultCnt} · totp/: ${totpCnt} · fido2/: ${fido2Cnt}`;
+    }
+    if (els.harmonyRecipientsPill) {
+      els.harmonyRecipientsPill.textContent = `recipients (${fpCount}): ${displayRecipients.join(" · ")}`;
+    }
+    if (els.harmonyPhoneBadge) {
+      setTone(els.harmonyPhoneBadge, phoneEnrolled ? "green" : "gold");
+      els.harmonyPhoneBadge.textContent = phoneEnrolled ? "HARMONY PHONE: ENROLLED" : "HARMONY PHONE: NOT ENROLLED";
+    }
+    if (els.harmonySyncResult && hv.lastSyncAt) {
+      els.harmonySyncResult.textContent = `Last sync: ${hv.lastSyncAt} · wrote ${Number(hv.lastWrittenCount || 0)} encrypted .gpg entries (0 secret bytes exposed)`;
+    }
+  }
+
+  function ensureTotpTicker() {
+    if (totpTickTimer) return;
+    totpTickTimer = window.setInterval(() => {
+      if (activeTotpCodes.size === 0) {
+        window.clearInterval(totpTickTimer);
+        totpTickTimer = null;
+        return;
+      }
+      const nowMs = Date.now();
+      let needsRerender = false;
+      for (const [key, info] of activeTotpCodes.entries()) {
+        const remSec = Math.max(0, Math.ceil((info.expiresAtMs - nowMs) / 1000));
+        if (remSec <= 0) {
+          activeTotpCodes.delete(key);
+          needsRerender = true;
+        } else {
+          const box = document.querySelector(`[data-totp-box="${CSS.escape(key)}"]`);
+          if (box) {
+            const lbl = box.querySelector(".totp-remaining-label");
+            const fill = box.querySelector(".totp-countdown-fill");
+            if (lbl) lbl.textContent = `EXPIRES IN ${remSec}s · AUTO-CLEAR`;
+            if (fill) {
+              const pct = Math.max(0, Math.min(100, (remSec / (info.period || 30)) * 100));
+              fill.style.width = `${pct}%`;
+            }
+          }
+        }
+      }
+      if (needsRerender && currentState && currentState.totp) {
+        renderTotp(currentState.totp);
+      }
+    }, 1000);
+  }
+
+  function renderTotp(totp) {
+    if (!totp || typeof totp !== "object") return;
+    if (currentState) currentState.totp = totp;
+    const entries = Array.isArray(totp.entries) ? totp.entries : [];
+    const st = totp.status || totp;
+    const count = Number(st.entryCount ?? entries.length);
+
+    if (els.totpCountBadge) {
+      setTone(els.totpCountBadge, count > 0 ? "green" : "ice");
+      els.totpCountBadge.textContent = `${count} ENROLLED · 0 SEED BYTES EXPOSED`;
+    }
+    if (!els.totpEntriesList) return;
+    els.totpEntriesList.innerHTML = "";
+
+    if (entries.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "recessed-well muted-text font-mono";
+      empty.textContent = "No TOTP authenticators enrolled yet. Add an otpauth://totp/... URI or Base32 secret above.";
+      els.totpEntriesList.appendChild(empty);
+      return;
+    }
+
+    const nowMs = Date.now();
+    for (const entry of entries) {
+      const domain = String(entry.domain || "");
+      const account = String(entry.account || "");
+      const handle = String(entry.handle || `otp://hpos/pass-otp/${domain}`);
+      const entryKey = `${domain}|${account}`;
+
+      const row = document.createElement("div");
+      row.className = "totp-entry-row";
+
+      const main = document.createElement("div");
+      main.className = "totp-entry-main";
+
+      const meta = document.createElement("div");
+      meta.className = "totp-entry-meta";
+      const domSpan = document.createElement("span");
+      domSpan.className = "totp-domain-label font-mono";
+      domSpan.textContent = domain;
+      meta.appendChild(domSpan);
+
+      if (account) {
+        const acctSpan = document.createElement("span");
+        acctSpan.className = "totp-account-label font-mono";
+        acctSpan.textContent = `(${account})`;
+        meta.appendChild(acctSpan);
+      }
+
+      const handleChip = document.createElement("span");
+      handleChip.className = "rp-chip font-mono";
+      handleChip.textContent = handle;
+      meta.appendChild(handleChip);
+
+      const controls = document.createElement("div");
+      controls.className = "totp-entry-controls";
+
+      const codeBtn = document.createElement("button");
+      codeBtn.type = "button";
+      codeBtn.className = "btn btn-ice btn-xs font-mono";
+      codeBtn.textContent = "GET 6-DIGIT CODE";
+      codeBtn.addEventListener("click", async () => {
+        try {
+          const resp = await apiPost("/api/totp/code", {
+            domain,
+            account: account || undefined,
+          });
+          const cr = resp.codeResult || {};
+          const rawCode = String(cr.totpCode || "");
+          const period = Number(cr.period || 30);
+          const rem = Math.max(1, Number(cr.remainingSeconds || period));
+          activeTotpCodes.set(entryKey, {
+            code: rawCode,
+            period,
+            expiresAtMs: Date.now() + rem * 1000,
+          });
+          try {
+            if (navigator.clipboard && rawCode) {
+              await navigator.clipboard.writeText(rawCode);
+              showToast(`Copied 6-digit TOTP code for ${domain} (expires in ${rem}s)`);
+            } else {
+              showToast(`Generated 6-digit TOTP code for ${domain}`);
+            }
+          } catch (_) {
+            showToast(`Generated 6-digit TOTP code for ${domain}`);
+          }
+          renderTotp(totp);
+          renderAudit(resp.audit);
+          ensureTotpTicker();
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "btn-remove-rule font-mono";
+      rmBtn.textContent = "REMOVE";
+      rmBtn.title = `Remove TOTP for ${domain}`;
+      rmBtn.addEventListener("click", async () => {
+        try {
+          const resp = await apiPost("/api/totp/remove", {
+            domain,
+            account: account || undefined,
+          });
+          activeTotpCodes.delete(entryKey);
+          renderTotp(resp.totp);
+          renderAudit(resp.audit);
+          showToast(`Removed TOTP entry for ${domain}`);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+
+      controls.appendChild(codeBtn);
+      controls.appendChild(rmBtn);
+      main.appendChild(meta);
+      main.appendChild(controls);
+      row.appendChild(main);
+
+      const active = activeTotpCodes.get(entryKey);
+      if (active && active.expiresAtMs > nowMs) {
+        const remSec = Math.max(1, Math.ceil((active.expiresAtMs - nowMs) / 1000));
+        const pct = Math.max(0, Math.min(100, (remSec / (active.period || 30)) * 100));
+        const box = document.createElement("div");
+        box.className = "totp-code-box font-mono";
+        box.setAttribute("data-totp-box", entryKey);
+
+        const top = document.createElement("div");
+        top.className = "totp-code-top";
+        const digitsEl = document.createElement("span");
+        digitsEl.className = "totp-code-digits";
+        digitsEl.textContent = formatTotpDigits(active.code);
+        const remEl = document.createElement("span");
+        remEl.className = "totp-remaining-label";
+        remEl.textContent = `EXPIRES IN ${remSec}s · AUTO-CLEAR`;
+        top.appendChild(digitsEl);
+        top.appendChild(remEl);
+
+        const track = document.createElement("div");
+        track.className = "totp-countdown-track";
+        const fill = document.createElement("div");
+        fill.className = "totp-countdown-fill";
+        fill.style.width = `${pct}%`;
+        track.appendChild(fill);
+
+        box.appendChild(top);
+        box.appendChild(track);
+        row.appendChild(box);
+      }
+
+      els.totpEntriesList.appendChild(row);
+    }
+  }
+
+  function renderPasswordRotate(pr) {
+    if (!pr || typeof pr !== "object") return;
+    const osPath = (pr.osHashSecretPath || "jonathan-password-hash.age").split("/").pop();
+    const walPath = (pr.walletSecretPath || `${pr.host || "armstrong"}-kwallet-password.age`).split("/").pop();
+    const osOk = Boolean(pr.osHashSecretExists);
+    const walOk = Boolean(pr.walletSecretExists);
+    const tpmOk = Boolean(pr.tpmEnrolled);
+
+    if (els.pwOssStackTag && Array.isArray(pr.ossStack) && pr.ossStack.length > 0) {
+      els.pwOssStackTag.textContent = pr.ossStack.join(" · ");
+    }
+    if (els.pwOsHashPill) {
+      els.pwOsHashPill.textContent = `${osPath}: ${osOk ? "READY" : "MISSING"}`;
+    }
+    if (els.pwWalletAgePill) {
+      els.pwWalletAgePill.textContent = `${walPath}: ${walOk ? "READY" : "MISSING"}`;
+    }
+    if (els.pwTpmGuardPill) {
+      els.pwTpmGuardPill.textContent = `TPM 2.0 Rollback Guard: ${tpmOk ? "ARMED" : "UNSEALED"}`;
+    }
+    if (els.pwActivationCmd && pr.activationCommand) {
+      els.pwActivationCmd.textContent = String(pr.activationCommand);
+    }
+  }
+
+  function renderRotationSteps(rotation) {
+    if (!rotation || !els.pwStepsBadges) return;
+    const steps = Array.isArray(rotation.steps) ? rotation.steps : [];
+    if (steps.length > 0) {
+      els.pwStepsBadges.innerHTML = "";
+      for (const s of steps) {
+        const chip = document.createElement("span");
+        const state = s.skipped ? "SKIPPED" : s.ok !== false ? "OK" : "FAIL";
+        chip.className = "rp-chip font-mono";
+        chip.textContent = `${s.step || s.label || "step"}: ${state}`;
+        els.pwStepsBadges.appendChild(chip);
+      }
+    }
+    if (rotation.activationCommand && els.pwActivationCmd) {
+      els.pwActivationCmd.textContent = String(rotation.activationCommand);
+    }
   }
 
   function renderEscape(escape) {
@@ -388,6 +759,9 @@
       renderPassless(data.passless);
       renderVault(data.vault);
       renderTpm(data.tpmWallet, data.vault);
+      renderHarmonyVault(data.harmonyVault);
+      renderTotp(data.totp);
+      renderPasswordRotate(data.passwordRotate);
       renderEscape(data.escape);
       renderAudit(data.audit);
     } catch (err) {
@@ -455,7 +829,7 @@
       const allowed = Boolean(v.allowed || v.autoApprove);
       setTone(els.testVerdictBadge, allowed ? "green" : "gold");
       els.testVerdictBadge.textContent = allowed
-        ? `ALLOW · ${v.matchedRule || v.reason || "MATCH"}`
+        ? `ALLOW · ${v.matchedRule || v.matchedDomain || v.reason || "MATCH"}`
         : `PROMPT · ${v.reason || "NOT ALLOWLISTED"}`;
     } catch (err) {
       setTone(els.testVerdictBadge, "crimson");
@@ -518,6 +892,131 @@
       els.vaultLookupResult.textContent = `LOOKUP ERROR: ${err.message}`;
     }
   });
+
+  // HarmonyOS Vault Sync handlers
+  async function triggerVaultSync(gitPush) {
+    if (els.harmonySyncResult) {
+      els.harmonySyncResult.textContent = gitPush
+        ? "Syncing Chrome logins to passless-store and pushing encrypted .gpg entries..."
+        : "Syncing Chrome logins to local fleet pass fallback...";
+    }
+    try {
+      const resp = await apiPost("/api/vault/sync", { gitPush: Boolean(gitPush) });
+      const sr = resp.syncResult || {};
+      if (resp.vault) renderVault(resp.vault);
+      if (resp.harmonyVault) renderHarmonyVault(resp.harmonyVault);
+      renderAudit(resp.audit);
+      const summary = `SYNC OK: wrote=${sr.writtenCount ?? 0}, unchanged=${sr.unchangedCount ?? 0}, recipients=${sr.recipientCount ?? 0}, pushed=${Boolean(sr.gitPushed)}`;
+      if (els.harmonySyncResult) els.harmonySyncResult.textContent = summary;
+      showToast(gitPush ? "Synced and pushed encrypted vault to HarmonyOS store" : "Synced Chrome logins to pass fallback");
+    } catch (err) {
+      if (els.harmonySyncResult) els.harmonySyncResult.textContent = `SYNC ERROR: ${err.message}`;
+      showToast(err.message, true);
+    }
+  }
+
+  if (els.vaultSyncLocalBtn) {
+    els.vaultSyncLocalBtn.addEventListener("click", () => triggerVaultSync(false));
+  }
+  if (els.vaultSyncPushBtn) {
+    els.vaultSyncPushBtn.addEventListener("click", () => triggerVaultSync(true));
+  }
+
+  if (els.harmonyEnrollForm) {
+    els.harmonyEnrollForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = (els.harmonyRecipientName.value || "").trim();
+      const publicKeyArmor = (els.harmonyRecipientPubkey.value || "").trim();
+      const gitPush = Boolean(els.harmonyEnrollPushCheck && els.harmonyEnrollPushCheck.checked);
+      if (!name || !publicKeyArmor) return;
+      try {
+        const resp = await apiPost("/api/harmony-vault/enroll-recipient", {
+          name,
+          publicKeyArmor,
+          gitPush,
+        });
+        els.harmonyRecipientName.value = "";
+        els.harmonyRecipientPubkey.value = "";
+        renderHarmonyVault(resp.harmonyVault);
+        renderAudit(resp.audit);
+        showToast(`Enrolled HarmonyOS recipient ${name}`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  }
+
+  // TOTP Enrollment handler
+  if (els.totpAddForm) {
+    els.totpAddForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const domain = (els.totpDomainInput.value || "").trim();
+      const account = (els.totpAccountInput.value || "").trim();
+      const secretOrUri = els.totpSecretInput.value || "";
+      els.totpSecretInput.value = "";
+      if (!domain || !secretOrUri.trim()) return;
+      try {
+        const resp = await apiPost("/api/totp/add", {
+          domain,
+          account,
+          secretOrUri,
+        });
+        els.totpDomainInput.value = "";
+        els.totpAccountInput.value = "";
+        renderTotp(resp.totp);
+        renderAudit(resp.audit);
+        showToast(`Enrolled TOTP authenticator for ${domain}`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  }
+
+  // Idiomatic Nix Password Sync Rotation handler
+  if (els.pwRotateForm) {
+    els.pwRotateForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const currentPassword = els.pwCurrentInput.value || "";
+      const newPassword = els.pwNewInput.value || "";
+      const confirmPassword = els.pwConfirmInput.value || "";
+      const updateAgenix = Boolean(els.pwUpdateAgenixCheck && els.pwUpdateAgenixCheck.checked);
+      const verifyCurrent = Boolean(els.pwVerifyTpmCheck && els.pwVerifyTpmCheck.checked);
+
+      els.pwCurrentInput.value = "";
+      els.pwNewInput.value = "";
+      els.pwConfirmInput.value = "";
+
+      try {
+        const resp = await apiPost("/api/password-rotate", {
+          currentPassword,
+          newPassword,
+          confirmPassword,
+          updateAgenix,
+          updateTpm: true,
+          verifyCurrent,
+        });
+        if (resp.tpmWallet) renderTpm(resp.tpmWallet, currentState && currentState.vault);
+        if (resp.passwordRotate) renderPasswordRotate(resp.passwordRotate);
+        if (resp.rotation) renderRotationSteps(resp.rotation);
+        renderAudit(resp.audit);
+        showToast("Rotated and synced OS yescrypt + KDE Wallet + TPM 2.0 seal");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  }
+
+  if (els.pwCopyCmdBtn && els.pwActivationCmd) {
+    els.pwCopyCmdBtn.addEventListener("click", async () => {
+      const cmd = els.pwActivationCmd.textContent || "";
+      try {
+        await navigator.clipboard.writeText(cmd);
+        showToast(`Copied: ${cmd}`);
+      } catch (_) {
+        showToast(cmd);
+      }
+    });
+  }
 
   els.escapeToggleBtn.addEventListener("click", async () => {
     const currentlyEscaped = Boolean(currentState && currentState.escape && currentState.escape.escaped);

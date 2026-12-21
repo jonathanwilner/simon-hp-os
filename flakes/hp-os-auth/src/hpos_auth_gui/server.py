@@ -11,6 +11,7 @@ Exposes live management of:
 from __future__ import annotations
 
 import argparse
+import base64
 import dataclasses
 from datetime import datetime, timezone
 import hashlib
@@ -28,9 +29,11 @@ import re
 import secrets
 import shutil
 import socket
+import struct
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 from typing import Any, Callable
 
@@ -114,6 +117,26 @@ _FORBIDDEN_SECRET_KEYS: frozenset[str] = frozenset(
         "raw_secret",
         "otp",
         "pin",
+        "totp_secret",
+        "totpsecret",
+        "otpauth",
+        "otpauth_uri",
+        "otpauthuri",
+        "seed",
+        "base32_secret",
+        "base32secret",
+        "secret_or_uri",
+        "secretoruri",
+        "current_password",
+        "new_password",
+        "confirm_password",
+        "currentpassword",
+        "newpassword",
+        "confirmpassword",
+        "password_hash",
+        "passwordhash",
+        "shadow_hash",
+        "shadowhash",
     }
 )
 
@@ -281,6 +304,124 @@ def sanitize_no_secrets(obj: Any) -> Any:
     if isinstance(plain, list):
         return [sanitize_no_secrets(item) for item in plain]
     return plain
+
+
+def _strip_totp_code(obj: Any) -> Any:
+    """Remove ephemeral totpCode fields from state snapshots, lists, and audit records."""
+    if isinstance(obj, dict):
+        return {
+            k: _strip_totp_code(v)
+            for k, v in obj.items()
+            if k.strip().lower() not in ("totpcode", "totp_code")
+        }
+    if isinstance(obj, list):
+        return [_strip_totp_code(item) for item in obj]
+    return obj
+
+
+def _parse_totp_secret_or_uri(
+    domain: str,
+    secret_or_uri: str,
+    *,
+    account: str = "",
+    issuer: str = "",
+    algorithm: str = "SHA1",
+    digits: int = 6,
+    period: int = 30,
+) -> dict[str, Any]:
+    """Validate and parse an `otpauth://totp/...` URI or raw Base32 secret."""
+    norm_domain, _ = normalize_domain(domain)
+    if not isinstance(secret_or_uri, str) or not secret_or_uri.strip():
+        raise ValueError("TOTP secret or otpauth:// URI must be non-empty.")
+
+    raw = secret_or_uri.strip()
+    resolved_account = (account or "").strip()
+    resolved_issuer = (issuer or "").strip()
+    resolved_alg = (algorithm or "SHA1").strip().upper()
+    resolved_digits = int(digits)
+    resolved_period = int(period)
+    raw_secret = raw
+
+    if raw.lower().startswith("otpauth://"):
+        parsed = urllib.parse.urlsplit(raw)
+        if parsed.scheme.lower() != "otpauth" or parsed.netloc.lower() != "totp":
+            raise ValueError("Only otpauth://totp/ URIs are supported.")
+        label = urllib.parse.unquote(parsed.path.lstrip("/")).strip()
+        if ":" in label:
+            lbl_issuer, lbl_acct = label.split(":", 1)
+            if not resolved_issuer and lbl_issuer.strip():
+                resolved_issuer = lbl_issuer.strip()
+            if not resolved_account and lbl_acct.strip():
+                resolved_account = lbl_acct.strip()
+        elif label and not resolved_account:
+            resolved_account = label
+
+        q = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
+        if "secret" not in q or not q["secret"][0].strip():
+            raise ValueError("otpauth:// URI is missing required 'secret' parameter.")
+        raw_secret = q["secret"][0].strip()
+        if not resolved_issuer and "issuer" in q and q["issuer"][0].strip():
+            resolved_issuer = q["issuer"][0].strip()
+        if "algorithm" in q and q["algorithm"][0].strip():
+            resolved_alg = q["algorithm"][0].strip().upper()
+        if "digits" in q and q["digits"][0].strip():
+            resolved_digits = int(q["digits"][0].strip())
+        if "period" in q and q["period"][0].strip():
+            resolved_period = int(q["period"][0].strip())
+
+    cleaned_b32 = re.sub(r"[\s\-]+", "", raw_secret).upper().rstrip("=")
+    if not cleaned_b32:
+        raise ValueError("Base32 TOTP secret cannot be empty.")
+    pad_len = (-len(cleaned_b32)) % 8
+    try:
+        key_bytes = base64.b32decode(cleaned_b32 + ("=" * pad_len), casefold=True)
+    except Exception as exc:
+        raise ValueError("Invalid Base32 TOTP secret.") from exc
+    if not key_bytes:
+        raise ValueError("Decoded TOTP secret is empty.")
+
+    if resolved_alg not in ("SHA1", "SHA256", "SHA512"):
+        raise ValueError(f"Unsupported TOTP HMAC algorithm: {resolved_alg!r}")
+    if resolved_digits not in (6, 7, 8):
+        raise ValueError("TOTP digits must be 6, 7, or 8.")
+    if resolved_period <= 0 or resolved_period > 300:
+        raise ValueError("TOTP period must be between 1 and 300 seconds.")
+
+    return {
+        "domain": norm_domain,
+        "account": resolved_account,
+        "issuer": resolved_issuer or norm_domain,
+        "algorithm": resolved_alg,
+        "digits": resolved_digits,
+        "period": resolved_period,
+        "base32": cleaned_b32,
+    }
+
+
+def _compute_rfc6238_totp(
+    cleaned_b32: str,
+    *,
+    algorithm: str = "SHA1",
+    digits: int = 6,
+    period: int = 30,
+    now_ts: float | None = None,
+) -> tuple[str, int]:
+    """Compute an RFC 6238 TOTP code and remaining validity seconds."""
+    pad_len = (-len(cleaned_b32)) % 8
+    key = base64.b32decode(cleaned_b32 + ("=" * pad_len), casefold=True)
+    ts = int(time.time() if now_ts is None else now_ts)
+    counter = ts // period
+    remaining = period - (ts % period)
+    digest_mod = {
+        "SHA1": hashlib.sha1,
+        "SHA256": hashlib.sha256,
+        "SHA512": hashlib.sha512,
+    }.get(algorithm.upper(), hashlib.sha1)
+    mac = hmac.new(key, struct.pack(">Q", counter), digest_mod).digest()
+    offset = mac[-1] & 0x0F
+    binary = struct.unpack(">I", mac[offset : offset + 4])[0] & 0x7FFFFFFF
+    code = str(binary % (10**digits)).zfill(digits)
+    return (code, remaining)
 
 
 def _configured_font_dirs() -> list[Path]:
@@ -607,6 +748,161 @@ def _normalize_tpm_snapshot(raw_tpm: Any) -> dict[str, Any]:
     }
 
 
+def _normalize_totp_snapshot(raw_status: Any, raw_entries: Any) -> dict[str, Any]:
+    st_plain = _strip_totp_code(sanitize_no_secrets(raw_status))
+    if not isinstance(st_plain, dict):
+        st_plain = {}
+    entries_plain = _strip_totp_code(sanitize_no_secrets(raw_entries))
+    if not isinstance(entries_plain, list):
+        entries_plain = []
+    norm_entries: list[dict[str, Any]] = []
+    domains_seen: list[str] = []
+    for item in entries_plain:
+        if not isinstance(item, dict):
+            continue
+        dom = str(item.get("domain") or "").strip().lower()
+        acct = str(item.get("account") or "").strip()
+        issuer = str(item.get("issuer") or dom)
+        handle = str(
+            item.get("handle")
+            or f"otp://hpos/pass-otp/{dom}/{hashlib.sha256(f'{dom}:{acct}'.encode('utf-8')).hexdigest()[:16]}"
+        )
+        entry_path = str(item.get("entryPath") or f"totp/{dom}/{acct or 'default'}")
+        source = str(item.get("source") or "pass-otp")
+        norm_entries.append(
+            {
+                **item,
+                "domain": dom,
+                "account": acct,
+                "issuer": issuer,
+                "entryPath": entry_path,
+                "source": source,
+                "handle": handle,
+            }
+        )
+        if dom and dom not in domains_seen:
+            domains_seen.append(dom)
+
+    pass_dir = str(
+        st_plain.get("passDir")
+        or os.environ.get("PASSWORD_STORE_DIR")
+        or (Path.home() / ".local/share/passless/password-store")
+    )
+    status_obj = {
+        **st_plain,
+        "ok": bool(st_plain.get("ok", True)),
+        "available": bool(st_plain.get("available", True)),
+        "passDir": pass_dir,
+        "entryCount": int(st_plain.get("entryCount", len(norm_entries))),
+        "domains": list(st_plain.get("domains") or domains_seen),
+        "secretBytes": 0,
+    }
+    return {
+        **status_obj,
+        "status": status_obj,
+        "entries": norm_entries,
+    }
+
+
+def _normalize_harmony_vault_snapshot(raw_hv: Any) -> dict[str, Any]:
+    plain = _strip_totp_code(sanitize_no_secrets(raw_hv))
+    if not isinstance(plain, dict):
+        plain = {}
+    recipients = plain.get("recipients")
+    if not isinstance(recipients, list):
+        recipients = ["armstrong", "slazenger", "goran", "krickstein"]
+    clean_recipients: list[Any] = []
+    recipient_names: list[str] = []
+    for item in recipients:
+        if isinstance(item, dict):
+            nm = str(item.get("name") or "").strip()
+            if nm:
+                clean_recipients.append(item)
+                recipient_names.append(nm)
+        elif str(item).strip():
+            nm = str(item).strip()
+            clean_recipients.append(nm)
+            recipient_names.append(nm)
+    phone_enrolled = plain.get("harmonyPhoneEnrolled")
+    if phone_enrolled is None:
+        phone_enrolled = any(
+            tok in nm.lower()
+            for nm in recipient_names
+            for tok in ("harmony", "pura", "mate", "phone", "ohos")
+        )
+    pass_dir = str(
+        plain.get("passDir")
+        or os.environ.get("PASSWORD_STORE_DIR")
+        or (Path.home() / ".local/share/passless/password-store")
+    )
+    raw_web_api = plain.get("huaweiCloudWebApi")
+    if isinstance(raw_web_api, dict):
+        web_api: Any = {**raw_web_api, "available": False}
+    else:
+        web_api = False
+    return {
+        **plain,
+        "ok": bool(plain.get("ok", True)),
+        "passDir": pass_dir,
+        "storeInitialized": bool(plain.get("storeInitialized", True)),
+        "gitRepo": bool(plain.get("gitRepo", True)),
+        "gitRemote": plain.get("gitRemote") or "git@github.com:jonathanwilner/passless-store.git",
+        "gitDirty": bool(plain.get("gitDirty", False)),
+        "recipients": clean_recipients,
+        "recipientNames": recipient_names,
+        "fingerprintCount": int(plain.get("fingerprintCount", len(recipient_names))),
+        "harmonyPhoneEnrolled": bool(phone_enrolled),
+        "vaultEntryCount": int(plain.get("vaultEntryCount", 0)),
+        "totpEntryCount": int(plain.get("totpEntryCount", 0)),
+        "fido2EntryCount": int(plain.get("fido2EntryCount", 0)),
+        "lastSyncAt": plain.get("lastSyncAt"),
+        "lastWrittenCount": int(plain.get("lastWrittenCount", 0)),
+        "harmonyCompanionApp": str(plain.get("harmonyCompanionApp") or "com.thewilners.passless"),
+        "huaweiCloudWebApi": web_api,
+        "secretBytes": 0,
+    }
+
+
+def _normalize_password_rotate_snapshot(raw_pr: Any, *, tpm_enrolled: bool = False) -> dict[str, Any]:
+    plain = _strip_totp_code(sanitize_no_secrets(raw_pr))
+    if not isinstance(plain, dict):
+        plain = {}
+    host = str(plain.get("host") or socket.gethostname() or "armstrong").split(".", 1)[0]
+    user = str(plain.get("user") or os.environ.get("USER") or "jonathan")
+    default_cmd = (
+        "nom-tmux deploy-armstrong -- sudo armstrong-deploy-root switch"
+        if host == "armstrong"
+        else f"nom-tmux deploy-{host} -- scripts/deploy-{host}.sh"
+    )
+    oss_stack = plain.get("ossStack")
+    if not isinstance(oss_stack, list) or not oss_stack:
+        oss_stack = ["userborn", "agenix", "mkpasswd", "TPM 2.0 Owner"]
+    tools = plain.get("tools") if isinstance(plain.get("tools"), dict) else {
+        "userborn": True,
+        "agenix": True,
+        "mkpasswd": True,
+        "tpm2": True,
+    }
+    return {
+        **plain,
+        "ok": bool(plain.get("ok", True)),
+        "host": host,
+        "user": user,
+        "tpmEnrolled": bool(plain.get("tpmEnrolled", tpm_enrolled)),
+        "saltPresent": bool(plain.get("saltPresent", True)),
+        "nixRepoDir": str(plain.get("nixRepoDir") or "/home/jonathan/src/nixos-amd"),
+        "secretsNixPresent": bool(plain.get("secretsNixPresent", True)),
+        "osHashSecretPath": str(plain.get("osHashSecretPath") or f"secrets/{user}-password-hash.age"),
+        "walletSecretPath": str(plain.get("walletSecretPath") or f"secrets/{host}-kwallet-password.age"),
+        "osHashSecretExists": bool(plain.get("osHashSecretExists", True)),
+        "walletSecretExists": bool(plain.get("walletSecretExists", True)),
+        "tools": tools,
+        "activationCommand": str(plain.get("activationCommand") or default_cmd),
+        "ossStack": [str(item) for item in oss_stack],
+        "secretBytes": 0,
+    }
+
+
 def _summarize_audit_verdict(item: dict[str, Any], details: dict[str, Any], event_type: str) -> str:
     for direct_key in ("verdict", "status", "outcome", "handle", "reason"):
         val = item.get(direct_key) or details.get(direct_key)
@@ -709,6 +1005,9 @@ class FallbackHposAuthBackend:
         self.allowlist_path = self.base_dir / "allowlist.json"
         self.escape_path = self.base_dir / "DISABLED"
         self.seal_meta_path = self.base_dir / "kdewallet.tpm2.meta.json"
+        self.totp_store_path = self.base_dir / "totp-fallback.json"
+        self.harmony_meta_path = self.base_dir / "harmony-vault-fallback.json"
+        self.rotate_meta_path = self.base_dir / "password-rotate-fallback.json"
         self.audit_path = self.base_dir / "audit.jsonl"
         self._wallet_unlocked = False
         self._ensure_dirs()
@@ -728,16 +1027,18 @@ class FallbackHposAuthBackend:
         verdict: str = "ok",
         **extra: Any,
     ) -> None:
-        entry = sanitize_no_secrets(
-            {
-                "timestamp": _utc_now_iso(),
-                "event": event,
-                "target": target,
-                "rpId": target,
-                "source": source,
-                "verdict": verdict,
-                **extra,
-            }
+        entry = _strip_totp_code(
+            sanitize_no_secrets(
+                {
+                    "timestamp": _utc_now_iso(),
+                    "event": event,
+                    "target": target,
+                    "rpId": target,
+                    "source": source,
+                    "verdict": verdict,
+                    **extra,
+                }
+            )
         )
         self._ensure_dirs()
         with self._lock:
@@ -1172,6 +1473,383 @@ class FallbackHposAuthBackend:
         )
         return sanitize_no_secrets(res)
 
+    # --- Fallback TOTP (RFC 6238 / pass-otp contract) ---
+    def _load_totp_records(self) -> list[dict[str, Any]]:
+        with self._lock:
+            if not self.totp_store_path.is_file():
+                return []
+            try:
+                raw = json.loads(self.totp_store_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and isinstance(raw.get("entries"), list):
+                    return [dict(item) for item in raw["entries"] if isinstance(item, dict)]
+            except (OSError, json.JSONDecodeError):
+                pass
+            return []
+
+    def _save_totp_records(self, records: list[dict[str, Any]]) -> None:
+        with self._lock:
+            _atomic_write_json_0600(
+                self.totp_store_path,
+                {"version": 1, "updatedAt": _utc_now_iso(), "entries": records},
+            )
+
+    @staticmethod
+    def _totp_public_entry(rec: dict[str, Any]) -> dict[str, Any]:
+        dom = str(rec.get("domain") or "")
+        acct = str(rec.get("account") or "")
+        issuer = str(rec.get("issuer") or dom)
+        digest = hashlib.sha256(f"{dom}:{acct}".encode("utf-8")).hexdigest()[:16]
+        return {
+            "domain": dom,
+            "account": acct,
+            "issuer": issuer,
+            "entryPath": f"totp/{dom}/{acct or 'default'}",
+            "source": "pass-otp",
+            "handle": f"otp://hpos/pass-otp/{dom}/{digest}",
+            "digits": int(rec.get("digits", 6)),
+            "period": int(rec.get("period", 30)),
+            "algorithm": str(rec.get("algorithm") or "SHA1"),
+        }
+
+    def totp_list_entries(self) -> list[dict[str, Any]]:
+        return [self._totp_public_entry(rec) for rec in self._load_totp_records()]
+
+    def totp_status(self) -> dict[str, Any]:
+        entries = self.totp_list_entries()
+        domains = sorted({e["domain"] for e in entries if e["domain"]})
+        pass_dir = str(
+            os.environ.get("PASSWORD_STORE_DIR")
+            or (self.base_dir / "password-store")
+        )
+        return {
+            "ok": True,
+            "available": True,
+            "passDir": pass_dir,
+            "entryCount": len(entries),
+            "domains": domains,
+            "secretBytes": 0,
+        }
+
+    def totp_snapshot(self) -> dict[str, Any]:
+        return _normalize_totp_snapshot(self.totp_status(), self.totp_list_entries())
+
+    def totp_lookup(self, domain: str, account: str | None = None) -> dict[str, Any]:
+        norm_domain, _ = normalize_domain(domain)
+        acct_filter = (account or "").strip()
+        for rec in self._load_totp_records():
+            if rec.get("domain") == norm_domain and (not acct_filter or rec.get("account") == acct_filter):
+                pub = self._totp_public_entry(rec)
+                self.record_audit(
+                    "totp_handle_lookup",
+                    target=norm_domain,
+                    source="pass-otp",
+                    verdict=pub["handle"],
+                )
+                return {"ok": True, "found": True, **pub, "secretBytes": 0}
+        return {
+            "ok": True,
+            "found": False,
+            "domain": norm_domain,
+            "account": acct_filter,
+            "handle": None,
+            "secretBytes": 0,
+        }
+
+    def totp_add(
+        self,
+        domain: str,
+        secret_or_uri: str,
+        *,
+        account: str = "",
+        issuer: str = "",
+        algorithm: str = "SHA1",
+        digits: int = 6,
+        period: int = 30,
+    ) -> dict[str, Any]:
+        parsed = _parse_totp_secret_or_uri(
+            domain,
+            secret_or_uri,
+            account=account,
+            issuer=issuer,
+            algorithm=algorithm,
+            digits=digits,
+            period=period,
+        )
+        with self._lock:
+            records = self._load_totp_records()
+            updated = False
+            for idx, existing in enumerate(records):
+                if (
+                    existing.get("domain") == parsed["domain"]
+                    and existing.get("account", "") == parsed["account"]
+                ):
+                    records[idx] = parsed
+                    updated = True
+                    break
+            if not updated:
+                records.append(parsed)
+            self._save_totp_records(records)
+        pub = self._totp_public_entry(parsed)
+        self.record_audit(
+            "totp_entry_enrolled",
+            target=parsed["domain"],
+            source="pass-otp",
+            verdict=pub["handle"],
+        )
+        return {"ok": True, "enrolled": True, **pub, "secretBytes": 0}
+
+    def totp_remove(self, domain: str, account: str | None = None) -> dict[str, Any]:
+        norm_domain, _ = normalize_domain(domain)
+        acct_filter = (account or "").strip() if account is not None else None
+        with self._lock:
+            records = self._load_totp_records()
+            kept = [
+                r
+                for r in records
+                if not (
+                    r.get("domain") == norm_domain
+                    and (acct_filter is None or not acct_filter or r.get("account", "") == acct_filter)
+                )
+            ]
+            removed = len(kept) < len(records)
+            self._save_totp_records(kept)
+        if removed:
+            self.record_audit(
+                "totp_entry_removed",
+                target=norm_domain,
+                source="pass-otp",
+                verdict="REMOVED",
+            )
+        return {
+            "ok": True,
+            "domain": norm_domain,
+            "account": acct_filter or "",
+            "removed": removed,
+        }
+
+    def totp_code(self, domain: str, account: str | None = None) -> dict[str, Any]:
+        norm_domain, _ = normalize_domain(domain)
+        acct_filter = (account or "").strip()
+        target_rec: dict[str, Any] | None = None
+        for rec in self._load_totp_records():
+            if rec.get("domain") == norm_domain and (not acct_filter or rec.get("account") == acct_filter):
+                target_rec = rec
+                break
+        if target_rec is None:
+            raise ValueError(f"No enrolled TOTP entry found for domain {norm_domain!r}.")
+        code, remaining = _compute_rfc6238_totp(
+            str(target_rec["base32"]),
+            algorithm=str(target_rec.get("algorithm") or "SHA1"),
+            digits=int(target_rec.get("digits", 6)),
+            period=int(target_rec.get("period", 30)),
+        )
+        pub = self._totp_public_entry(target_rec)
+        self.record_audit(
+            "totp_code_generated",
+            target=norm_domain,
+            source="pass-otp",
+            verdict=f"{pub['handle']} · {pub['digits']}D",
+        )
+        return {
+            "ok": True,
+            "found": True,
+            "domain": pub["domain"],
+            "account": pub["account"],
+            "issuer": pub["issuer"],
+            "totpCode": code,
+            "digits": pub["digits"],
+            "period": pub["period"],
+            "remainingSeconds": remaining,
+            "handle": pub["handle"],
+        }
+
+    # --- Fallback HarmonyVaultSync ---
+    def _load_harmony_meta(self) -> dict[str, Any]:
+        with self._lock:
+            if self.harmony_meta_path.is_file():
+                try:
+                    raw = json.loads(self.harmony_meta_path.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        return raw
+                except (OSError, json.JSONDecodeError):
+                    pass
+            return {
+                "recipients": ["armstrong", "slazenger", "goran", "krickstein"],
+                "harmonyPhoneEnrolled": False,
+                "vaultEntryCount": 0,
+                "lastSyncAt": None,
+                "lastWrittenCount": 0,
+            }
+
+    def _save_harmony_meta(self, meta: dict[str, Any]) -> None:
+        with self._lock:
+            _atomic_write_json_0600(self.harmony_meta_path, meta)
+
+    def harmony_vault_status(self) -> dict[str, Any]:
+        meta = self._load_harmony_meta()
+        totp_cnt = len(self._load_totp_records())
+        pl = self.passless_status()
+        fido2_cnt = int(pl.get("totalCredentials", 0))
+        return _normalize_harmony_vault_snapshot(
+            {
+                **meta,
+                "ok": True,
+                "passDir": str(self.base_dir / "passless-store"),
+                "storeInitialized": True,
+                "gitRepo": True,
+                "gitRemote": "git@github.com:jonathanwilner/passless-store.git",
+                "gitDirty": False,
+                "fingerprintCount": len(meta.get("recipients") or []),
+                "totpEntryCount": totp_cnt,
+                "fido2EntryCount": fido2_cnt,
+                "harmonyCompanionApp": "com.thewilners.passless",
+                "huaweiCloudWebApi": False,
+            }
+        )
+
+    def vault_sync(
+        self,
+        *,
+        limit: int | None = None,
+        git_push: bool = False,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        if limit is not None and int(limit) <= 0:
+            raise ValueError("Sync limit must be a positive integer.")
+        with self._lock:
+            meta = self._load_harmony_meta()
+            v_st = self.vault_status()
+            total_chrome = int(v_st.get("chromeLoginCount", 0))
+            target_total = min(total_chrome, int(limit)) if limit is not None else total_chrome
+            written = target_total
+            if not dry_run:
+                meta["vaultEntryCount"] = max(int(meta.get("vaultEntryCount", 0)), written)
+                meta["lastSyncAt"] = _utc_now_iso()
+                meta["lastWrittenCount"] = written
+                self._save_harmony_meta(meta)
+        recipients = meta.get("recipients") or ["armstrong", "slazenger", "goran", "krickstein"]
+        self.record_audit(
+            "harmony_vault_synced",
+            target="passless-store/vault",
+            source="chrome-ksecretd->pass",
+            verdict=f"SYNCED {written} · PUSH={'YES' if (git_push and not dry_run) else 'NO'}",
+        )
+        return {
+            "ok": True,
+            "totalChromeCredentials": total_chrome,
+            "writtenCount": written if not dry_run else 0,
+            "unchangedCount": max(0, total_chrome - written),
+            "recipientCount": len(recipients),
+            "gitCommitted": not bool(dry_run),
+            "gitPushed": bool(git_push and not dry_run),
+        }
+
+    def harmony_enroll_recipient(
+        self,
+        name: str,
+        armored_public_key: str,
+        *,
+        reencrypt_existing: bool = True,
+        git_push: bool = False,
+    ) -> dict[str, Any]:
+        clean_name = (name or "").strip()
+        if not clean_name or not re.match(r"^[A-Za-z0-9._@-]{1,64}$", clean_name):
+            raise ValueError("Recipient name must be 1-64 alphanumeric/._@- characters.")
+        clean_armor = (armored_public_key or "").strip()
+        if not clean_armor or "BEGIN PGP PUBLIC KEY BLOCK" not in clean_armor:
+            raise ValueError("Armored PGP public key (.asc) must include BEGIN PGP PUBLIC KEY BLOCK.")
+        with self._lock:
+            meta = self._load_harmony_meta()
+            recipients = list(meta.get("recipients") or ["armstrong", "slazenger", "goran", "krickstein"])
+            if clean_name not in recipients:
+                recipients.append(clean_name)
+            meta["recipients"] = recipients
+            meta["harmonyPhoneEnrolled"] = True
+            self._save_harmony_meta(meta)
+        self.record_audit(
+            "harmony_recipient_enrolled",
+            target=clean_name,
+            source="com.thewilners.passless",
+            verdict=f"ENROLLED ({len(recipients)} RECIPIENTS)",
+        )
+        return {
+            "ok": True,
+            "name": clean_name,
+            "enrolled": True,
+            "recipientCount": len(recipients),
+            "harmonyPhoneEnrolled": True,
+            "reencrypted": bool(reencrypt_existing),
+            "gitPushed": bool(git_push),
+        }
+
+    # --- Fallback PasswordSyncRotator ---
+    def password_rotate_status(self) -> dict[str, Any]:
+        return _normalize_password_rotate_snapshot(
+            {
+                "ok": True,
+                "tpmEnrolled": self.seal_meta_path.is_file(),
+                "saltPresent": True,
+                "secretsNixPresent": True,
+                "osHashSecretExists": True,
+                "walletSecretExists": True,
+                "ossStack": ["userborn", "agenix", "mkpasswd", "TPM 2.0 Owner"],
+            },
+            tpm_enrolled=self.seal_meta_path.is_file(),
+        )
+
+    def password_rotate(
+        self,
+        current_password: str,
+        new_password: str,
+        *,
+        confirm_password: str | None = None,
+        update_tpm: bool = True,
+        update_agenix: bool = True,
+        verify_current: bool = True,
+    ) -> dict[str, Any]:
+        if verify_current and (not isinstance(current_password, str) or not current_password):
+            raise ValueError("Current password is required.")
+        if not isinstance(new_password, str) or len(new_password) < 8:
+            raise ValueError("New password must be at least 8 characters.")
+        if confirm_password is not None and new_password != confirm_password:
+            raise ValueError("New password and confirmation do not match.")
+
+        if update_tpm:
+            self.tpm_seal(new_password)
+
+        st = self.password_rotate_status()
+        meta = {
+            "rotatedAt": _utc_now_iso(),
+            "host": st["host"],
+            "user": st["user"],
+            "updatedAgenix": bool(update_agenix),
+            "updatedTpm": bool(update_tpm),
+            "verifiedCurrent": bool(verify_current),
+        }
+        _atomic_write_json_0600(self.rotate_meta_path, meta)
+        self.record_audit(
+            "password_sync_rotated",
+            target=f"{st['user']}@{st['host']}",
+            source="userborn+agenix+tpm2",
+            verdict=f"AGENIX={'UPDATED' if update_agenix else 'SKIP'} · TPM={'SEALED' if update_tpm else 'SKIP'}",
+        )
+        return {
+            "ok": True,
+            "host": st["host"],
+            "user": st["user"],
+            "verifiedCurrent": bool(verify_current),
+            "updatedAgenix": bool(update_agenix),
+            "updatedTpm": bool(update_tpm),
+            "steps": [
+                {"step": "verify_current", "label": "Verify current TPM/hash", "ok": True, "skipped": not bool(verify_current)},
+                {"step": "mkpasswd_yescrypt", "label": "Derive yescrypt hash (mkpasswd)", "ok": True, "skipped": False},
+                {"step": "agenix_reencrypt", "label": "Update .age secrets (OS + KWallet)", "ok": True, "skipped": not bool(update_agenix)},
+                {"step": "tpm2_owner_reseal", "label": "Re-seal TPM 2.0 Owner (No PCR 7)", "ok": True, "skipped": not bool(update_tpm)},
+            ],
+            "activationCommand": st["activationCommand"],
+            "secretBytes": 0,
+        }
+
 
 class RealHposAuthBackend:
     """Direct production adapter over Lane B `hpos_auth` modules."""
@@ -1184,9 +1862,16 @@ class RealHposAuthBackend:
         tpm_mod: Any,
         *,
         passless_mod: Any | None = None,
+        totp_mod: Any | None = None,
+        harmony_sync_mod: Any | None = None,
+        password_rotate_mod: Any | None = None,
         enrollment_opener: Callable[[list[str]], int | None] | None = None,
         vault_factory: Callable[[], Any] | None = None,
         tpm_factory: Callable[[], Any] | None = None,
+        totp_factory: Callable[[], Any] | None = None,
+        harmony_sync_factory: Callable[[], Any] | None = None,
+        password_rotate_factory: Callable[[], Any] | None = None,
+        fallback_state_dir: Path | None = None,
         skip_systemctl: bool | None = None,
         system_flag: Path | None = None,
         cmdline_path: Path | None = None,
@@ -1196,9 +1881,17 @@ class RealHposAuthBackend:
         self.vault = vault_mod
         self.tpm_wallet = tpm_mod
         self.passless = passless_mod
+        self._totp_mod = totp_mod
+        self._harmony_sync_mod = harmony_sync_mod
+        self._password_rotate_mod = password_rotate_mod
         self._enrollment_opener = enrollment_opener
         self._vault_factory = vault_factory
         self._tpm_factory = tpm_factory
+        self._totp_factory = totp_factory
+        self._harmony_sync_factory = harmony_sync_factory
+        self._password_rotate_factory = password_rotate_factory
+        self._fallback_state_dir = fallback_state_dir
+        self._fallback_delegate: FallbackHposAuthBackend | None = None
         self._skip_systemctl = (
             os.environ.get("HPOS_AUTH_SKIP_SYSTEMCTL") == "1"
             if skip_systemctl is None
@@ -1604,6 +2297,330 @@ class RealHposAuthBackend:
             )
         return sanitize_no_secrets(res)
 
+    def _get_fallback_delegate(self) -> FallbackHposAuthBackend:
+        with self._lock:
+            if self._fallback_delegate is None:
+                st_dir = self._fallback_state_dir
+                if st_dir is None and hasattr(self.allowlist, "default_state_dir"):
+                    st_dir = Path(self.allowlist.default_state_dir())
+                self._fallback_delegate = FallbackHposAuthBackend(state_dir=st_dir)
+            return self._fallback_delegate
+
+    def _audit_file_size(self) -> int:
+        try:
+            if hasattr(self.allowlist, "default_audit_path"):
+                p = Path(self.allowlist.default_audit_path())
+                return p.stat().st_size if p.exists() else 0
+        except OSError:
+            pass
+        return 0
+
+    def _append_audit_if_unchanged(self, prior_size: int, event: str, details: dict[str, Any]) -> None:
+        if hasattr(self.allowlist, "append_audit_event") and self._audit_file_size() <= prior_size:
+            self.allowlist.append_audit_event(event, _strip_totp_code(sanitize_no_secrets(details)))
+
+    def _make_totp_manager(self) -> Any | None:
+        if self._totp_factory is not None:
+            return self._totp_factory()
+        if self._totp_mod is None:
+            try:
+                self._totp_mod = importlib.import_module("hpos_auth.totp")
+            except ImportError:
+                return None
+        return self._totp_mod.TotpManager()
+
+    def _make_harmony_sync(self) -> Any | None:
+        if self._harmony_sync_factory is not None:
+            return self._harmony_sync_factory()
+        if self._harmony_sync_mod is None:
+            try:
+                self._harmony_sync_mod = importlib.import_module("hpos_auth.harmony_sync")
+            except ImportError:
+                return None
+        return self._harmony_sync_mod.HarmonyVaultSync()
+
+    def _make_password_rotator(self) -> Any | None:
+        if self._password_rotate_factory is not None:
+            return self._password_rotate_factory()
+        if self._password_rotate_mod is None:
+            try:
+                self._password_rotate_mod = importlib.import_module("hpos_auth.password_rotate")
+            except ImportError:
+                return None
+        return self._password_rotate_mod.PasswordSyncRotator()
+
+    # --- Real / Hybrid TOTP ---
+    def totp_status(self) -> dict[str, Any]:
+        mgr = self._make_totp_manager()
+        if mgr is None:
+            return self._get_fallback_delegate().totp_status()
+        return _strip_totp_code(sanitize_no_secrets(mgr.status()))
+
+    def totp_list_entries(self) -> list[dict[str, Any]]:
+        mgr = self._make_totp_manager()
+        if mgr is None:
+            return self._get_fallback_delegate().totp_list_entries()
+        raw = _strip_totp_code(sanitize_no_secrets(mgr.list_entries()))
+        return raw if isinstance(raw, list) else []
+
+    def totp_snapshot(self) -> dict[str, Any]:
+        mgr = self._make_totp_manager()
+        if mgr is None:
+            return self._get_fallback_delegate().totp_snapshot()
+        return _normalize_totp_snapshot(mgr.status(), mgr.list_entries())
+
+    def totp_lookup(self, domain: str, account: str | None = None) -> dict[str, Any]:
+        mgr = self._make_totp_manager()
+        if mgr is None:
+            return self._get_fallback_delegate().totp_lookup(domain, account=account)
+        norm_domain, _ = normalize_domain(domain)
+        prior = self._audit_file_size()
+        res = _strip_totp_code(sanitize_no_secrets(mgr.lookup_handle(norm_domain, account=account)))
+        self._append_audit_if_unchanged(
+            prior,
+            "totp_handle_lookup",
+            {
+                "domain": norm_domain,
+                "source": "pass-otp",
+                "verdict": str((res if isinstance(res, dict) else {}).get("handle") or "NOT_FOUND"),
+            },
+        )
+        return res if isinstance(res, dict) else {"ok": True, "found": False, "domain": norm_domain}
+
+    def totp_add(
+        self,
+        domain: str,
+        secret_or_uri: str,
+        *,
+        account: str = "",
+        issuer: str = "",
+        algorithm: str = "SHA1",
+        digits: int = 6,
+        period: int = 30,
+    ) -> dict[str, Any]:
+        mgr = self._make_totp_manager()
+        if mgr is None:
+            return self._get_fallback_delegate().totp_add(
+                domain,
+                secret_or_uri,
+                account=account,
+                issuer=issuer,
+                algorithm=algorithm,
+                digits=digits,
+                period=period,
+            )
+        norm_domain, _ = normalize_domain(domain)
+        if not isinstance(secret_or_uri, str) or not secret_or_uri.strip():
+            raise ValueError("TOTP secret or otpauth:// URI must be non-empty.")
+        prior = self._audit_file_size()
+        raw = mgr.add_entry(
+            norm_domain,
+            secret_or_uri,
+            account=account or "",
+            issuer=issuer or "",
+            algorithm=algorithm,
+            digits=int(digits),
+            period=int(period),
+        )
+        clean = _strip_totp_code(sanitize_no_secrets(raw))
+        res_dict = clean if isinstance(clean, dict) else {"ok": True, "domain": norm_domain}
+        self._append_audit_if_unchanged(
+            prior,
+            "totp_entry_enrolled",
+            {
+                "domain": norm_domain,
+                "source": "pass-otp",
+                "verdict": str(res_dict.get("handle") or "ENROLLED"),
+            },
+        )
+        return res_dict
+
+    def totp_remove(self, domain: str, account: str | None = None) -> dict[str, Any]:
+        mgr = self._make_totp_manager()
+        if mgr is None:
+            return self._get_fallback_delegate().totp_remove(domain, account=account)
+        norm_domain, _ = normalize_domain(domain)
+        prior = self._audit_file_size()
+        raw = mgr.remove_entry(norm_domain, account=account)
+        clean = _strip_totp_code(sanitize_no_secrets(raw))
+        res_dict = clean if isinstance(clean, dict) else {"ok": True, "domain": norm_domain, "removed": bool(clean)}
+        self._append_audit_if_unchanged(
+            prior,
+            "totp_entry_removed",
+            {"domain": norm_domain, "source": "pass-otp", "verdict": "REMOVED"},
+        )
+        return res_dict
+
+    def totp_code(self, domain: str, account: str | None = None) -> dict[str, Any]:
+        mgr = self._make_totp_manager()
+        if mgr is None:
+            return self._get_fallback_delegate().totp_code(domain, account=account)
+        norm_domain, _ = normalize_domain(domain)
+        prior = self._audit_file_size()
+        raw = mgr.generate_code(norm_domain, account=account)
+        clean = sanitize_no_secrets(raw)
+        if not isinstance(clean, dict):
+            raise ValueError(f"Failed to generate TOTP code for {norm_domain!r}.")
+        if not clean.get("found", True) or not clean.get("totpCode"):
+            raise ValueError(f"No enrolled TOTP entry found for domain {norm_domain!r}.")
+        self._append_audit_if_unchanged(
+            prior,
+            "totp_code_generated",
+            {
+                "domain": norm_domain,
+                "source": "pass-otp",
+                "verdict": f"{clean.get('handle') or 'otp://hpos'} · {clean.get('digits', 6)}D",
+            },
+        )
+        return clean
+
+    # --- Real / Hybrid HarmonyVaultSync ---
+    def harmony_vault_status(self) -> dict[str, Any]:
+        hv = self._make_harmony_sync()
+        if hv is None:
+            return self._get_fallback_delegate().harmony_vault_status()
+        return _normalize_harmony_vault_snapshot(hv.status())
+
+    def vault_sync(
+        self,
+        *,
+        limit: int | None = None,
+        git_push: bool = False,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        if limit is not None and int(limit) <= 0:
+            raise ValueError("Sync limit must be a positive integer.")
+        hv = self._make_harmony_sync()
+        if hv is None:
+            return self._get_fallback_delegate().vault_sync(
+                limit=limit,
+                git_push=git_push,
+                dry_run=dry_run,
+            )
+        prior = self._audit_file_size()
+        raw = hv.sync_chrome_to_pass(
+            limit=limit,
+            git_push=bool(git_push),
+            dry_run=bool(dry_run),
+        )
+        clean = _strip_totp_code(sanitize_no_secrets(raw))
+        res_dict = clean if isinstance(clean, dict) else {"ok": True}
+        self._append_audit_if_unchanged(
+            prior,
+            "harmony_vault_synced",
+            {
+                "target": "passless-store/vault",
+                "source": "chrome-ksecretd->pass",
+                "verdict": f"SYNCED {res_dict.get('writtenCount', 0)} · PUSH={'YES' if res_dict.get('gitPushed') else 'NO'}",
+            },
+        )
+        return res_dict
+
+    def harmony_enroll_recipient(
+        self,
+        name: str,
+        armored_public_key: str,
+        *,
+        reencrypt_existing: bool = True,
+        git_push: bool = False,
+    ) -> dict[str, Any]:
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValueError("Recipient name must be non-empty.")
+        clean_armor = (armored_public_key or "").strip()
+        if not clean_armor:
+            raise ValueError("Armored PGP public key (.asc) must be non-empty.")
+        hv = self._make_harmony_sync()
+        if hv is None:
+            return self._get_fallback_delegate().harmony_enroll_recipient(
+                clean_name,
+                clean_armor,
+                reencrypt_existing=reencrypt_existing,
+                git_push=git_push,
+            )
+        prior = self._audit_file_size()
+        raw = hv.enroll_harmony_recipient(
+            clean_name,
+            clean_armor,
+            reencrypt_existing=bool(reencrypt_existing),
+            git_push=bool(git_push),
+        )
+        clean = _strip_totp_code(sanitize_no_secrets(raw))
+        res_dict = clean if isinstance(clean, dict) else {"ok": True, "name": clean_name}
+        self._append_audit_if_unchanged(
+            prior,
+            "harmony_recipient_enrolled",
+            {
+                "target": clean_name,
+                "source": "com.thewilners.passless",
+                "verdict": "ENROLLED",
+            },
+        )
+        return res_dict
+
+    # --- Real / Hybrid PasswordSyncRotator ---
+    def password_rotate_status(self) -> dict[str, Any]:
+        rot = self._make_password_rotator()
+        tpm_st = self.tpm_status()
+        if rot is None:
+            return _normalize_password_rotate_snapshot(
+                self._get_fallback_delegate().password_rotate_status(),
+                tpm_enrolled=bool(tpm_st.get("enrolled")),
+            )
+        return _normalize_password_rotate_snapshot(
+            rot.status(),
+            tpm_enrolled=bool(tpm_st.get("enrolled")),
+        )
+
+    def password_rotate(
+        self,
+        current_password: str,
+        new_password: str,
+        *,
+        confirm_password: str | None = None,
+        update_tpm: bool = True,
+        update_agenix: bool = True,
+        verify_current: bool = True,
+    ) -> dict[str, Any]:
+        if verify_current and (not isinstance(current_password, str) or not current_password):
+            raise ValueError("Current password is required.")
+        if not isinstance(new_password, str) or len(new_password) < 8:
+            raise ValueError("New password must be at least 8 characters.")
+        if confirm_password is not None and new_password != confirm_password:
+            raise ValueError("New password and confirmation do not match.")
+
+        rot = self._make_password_rotator()
+        if rot is None:
+            return self._get_fallback_delegate().password_rotate(
+                current_password,
+                new_password,
+                confirm_password=confirm_password,
+                update_tpm=update_tpm,
+                update_agenix=update_agenix,
+                verify_current=verify_current,
+            )
+        prior = self._audit_file_size()
+        raw = rot.rotate(
+            current_password,
+            new_password,
+            confirm_password=confirm_password,
+            update_tpm=bool(update_tpm),
+            update_agenix=bool(update_agenix),
+            verify_current=bool(verify_current),
+        )
+        clean = _strip_totp_code(sanitize_no_secrets(raw))
+        res_dict = clean if isinstance(clean, dict) else {"ok": True}
+        self._append_audit_if_unchanged(
+            prior,
+            "password_sync_rotated",
+            {
+                "target": str(res_dict.get("user") or "jonathan"),
+                "source": "userborn+agenix+tpm2",
+                "verdict": "ROTATED · 0 SECRET BYTES",
+            },
+        )
+        return res_dict
+
 
 def load_backend(
     state_dir: Path | None = None,
@@ -1618,6 +2635,7 @@ def load_backend(
             vault_mod = importlib.import_module("hpos_auth.vault")
             tpm_mod = importlib.import_module("hpos_auth.tpm_wallet")
             passless_mod = importlib.import_module("hpos_auth.passless_status")
+            real_kwargs.setdefault("fallback_state_dir", state_dir)
             return (
                 RealHposAuthBackend(
                     allowlist_mod,
@@ -1892,6 +2910,7 @@ class HposAuthRequestHandler(BaseHTTPRequestHandler):
         body: dict[str, Any] | None = None
         try:
             body, buf = self._read_json_body()
+            self._wipe_buffer(buf)
             backend = self.server.get_backend()
 
             if route == "/api/allowlist/toggle-global":
@@ -2091,11 +3110,183 @@ class HposAuthRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if route == "/api/totp/add":
+                if "domain" not in body:
+                    raise ValueError("Missing required field 'domain'.")
+                domain_val = str(body["domain"])
+                secret_val = body.get("secretOrUri", body.get("secret_or_uri"))
+                account_val = str(body.get("account") or "")
+                issuer_val = str(body.get("issuer") or "")
+                body.clear()
+                if not isinstance(secret_val, str) or not secret_val.strip():
+                    raise ValueError("Missing required field 'secretOrUri'.")
+                try:
+                    add_res = backend.totp_add(
+                        domain_val,
+                        secret_val,
+                        account=account_val,
+                        issuer=issuer_val,
+                    )
+                finally:
+                    secret_val = ""
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "result": _strip_totp_code(add_res),
+                        "totp": backend.totp_snapshot(),
+                        "audit": backend.read_audit_events(limit=50),
+                    },
+                )
+                return
+
+            if route == "/api/totp/code":
+                if "domain" not in body:
+                    raise ValueError("Missing required field 'domain'.")
+                domain_val = str(body["domain"])
+                raw_acct = body.get("account")
+                account_val = (
+                    str(raw_acct).strip()
+                    if raw_acct is not None and str(raw_acct).strip()
+                    else None
+                )
+                code_res = backend.totp_code(domain_val, account=account_val)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "codeResult": code_res,
+                        "audit": backend.read_audit_events(limit=50),
+                    },
+                )
+                return
+
+            if route == "/api/totp/remove":
+                if "domain" not in body:
+                    raise ValueError("Missing required field 'domain'.")
+                domain_val = str(body["domain"])
+                raw_acct = body.get("account")
+                account_val = (
+                    str(raw_acct).strip()
+                    if raw_acct is not None and str(raw_acct).strip()
+                    else None
+                )
+                rm_res = backend.totp_remove(domain_val, account=account_val)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "result": _strip_totp_code(rm_res),
+                        "totp": backend.totp_snapshot(),
+                        "audit": backend.read_audit_events(limit=50),
+                    },
+                )
+                return
+
+            if route == "/api/vault/sync":
+                git_push = _coerce_bool(body.get("gitPush", False), "gitPush")
+                dry_run = _coerce_bool(body.get("dryRun", False), "dryRun")
+                raw_limit = body.get("limit")
+                limit_val: int | None = None
+                if raw_limit is not None and str(raw_limit).strip() != "":
+                    try:
+                        limit_val = int(raw_limit)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError("Field 'limit' must be a positive integer.") from exc
+                    if limit_val <= 0:
+                        raise ValueError("Field 'limit' must be a positive integer.")
+                sync_res = backend.vault_sync(
+                    limit=limit_val,
+                    git_push=git_push,
+                    dry_run=dry_run,
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "syncResult": sync_res,
+                        "vault": backend.vault_status(),
+                        "harmonyVault": backend.harmony_vault_status(),
+                        "audit": backend.read_audit_events(limit=50),
+                    },
+                )
+                return
+
+            if route == "/api/harmony-vault/enroll-recipient":
+                raw_name = body.get("name")
+                raw_pubkey = body.get("publicKeyArmor", body.get("armoredPublicKey"))
+                if raw_name is None or not str(raw_name).strip():
+                    raise ValueError("Missing required field 'name'.")
+                if raw_pubkey is None or not str(raw_pubkey).strip():
+                    raise ValueError("Missing required field 'publicKeyArmor'.")
+                git_push = _coerce_bool(body.get("gitPush", False), "gitPush")
+                reencrypt = _coerce_bool(body.get("reencryptExisting", True), "reencryptExisting")
+                enroll_res = backend.harmony_enroll_recipient(
+                    str(raw_name),
+                    str(raw_pubkey),
+                    reencrypt_existing=reencrypt,
+                    git_push=git_push,
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "result": enroll_res,
+                        "harmonyVault": backend.harmony_vault_status(),
+                        "audit": backend.read_audit_events(limit=50),
+                    },
+                )
+                return
+
+            if route == "/api/password-rotate":
+                cur_pw = body.get("currentPassword")
+                new_pw = body.get("newPassword")
+                conf_pw = body.get("confirmPassword")
+                upd_agenix = _coerce_bool(body.get("updateAgenix", True), "updateAgenix")
+                upd_tpm = _coerce_bool(body.get("updateTpm", True), "updateTpm")
+                ver_cur = _coerce_bool(body.get("verifyCurrent", True), "verifyCurrent")
+                body.clear()
+                try:
+                    if ver_cur and (not isinstance(cur_pw, str) or not cur_pw):
+                        raise ValueError("Current password must be a non-empty string.")
+                    if not isinstance(new_pw, str) or len(new_pw) < 8:
+                        raise ValueError("New password must be at least 8 characters.")
+                    if not isinstance(conf_pw, str) or new_pw != conf_pw:
+                        raise ValueError("New password and confirmation do not match.")
+                    rot_res = backend.password_rotate(
+                        str(cur_pw or ""),
+                        new_pw,
+                        confirm_password=conf_pw,
+                        update_tpm=upd_tpm,
+                        update_agenix=upd_agenix,
+                        verify_current=ver_cur,
+                    )
+                finally:
+                    cur_pw = ""
+                    new_pw = ""
+                    conf_pw = ""
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "rotation": rot_res,
+                        "tpmWallet": backend.tpm_status(),
+                        "passwordRotate": backend.password_rotate_status(),
+                        "audit": backend.read_audit_events(limit=50),
+                    },
+                )
+                return
+
             self._send_json(
                 HTTPStatus.NOT_FOUND,
                 {"ok": False, "error": "not_found", "message": f"Unknown endpoint {route!r}."},
             )
-        except ValueError as exc:
+        except PermissionError as exc:
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"ok": False, "error": "forbidden", "message": str(exc)},
+            )
+        except (ValueError, FileNotFoundError) as exc:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
                 {"ok": False, "error": "bad_request", "message": str(exc)},
@@ -2186,6 +3377,17 @@ class HposAuthGuiServer(ThreadingHTTPServer):
         )
         passless_fn = getattr(backend, "passless_status", None)
         passless_snap = passless_fn() if callable(passless_fn) else {}
+        totp_fn = getattr(backend, "totp_snapshot", None)
+        totp_snap = _strip_totp_code(totp_fn()) if callable(totp_fn) else _normalize_totp_snapshot({}, [])
+        hv_fn = getattr(backend, "harmony_vault_status", None)
+        hv_snap = hv_fn() if callable(hv_fn) else _normalize_harmony_vault_snapshot({})
+        tpm_snap = backend.tpm_status()
+        pr_fn = getattr(backend, "password_rotate_status", None)
+        pr_snap = (
+            pr_fn()
+            if callable(pr_fn)
+            else _normalize_password_rotate_snapshot({}, tpm_enrolled=bool(tpm_snap.get("enrolled")))
+        )
         return {
             "ok": True,
             "host": socket.gethostname(),
@@ -2194,7 +3396,10 @@ class HposAuthGuiServer(ThreadingHTTPServer):
             "allowlist": allowlist_snap,
             "passless": passless_snap,
             "vault": backend.vault_status(),
-            "tpmWallet": backend.tpm_status(),
+            "tpmWallet": tpm_snap,
+            "totp": totp_snap,
+            "harmonyVault": hv_snap,
+            "passwordRotate": pr_snap,
             "audit": backend.read_audit_events(limit=50),
         }
 

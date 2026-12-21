@@ -22,7 +22,11 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    programs.hpOsAuth.enable = lib.mkDefault cfg.auth.enable;
+    programs.hpOsAuth = {
+      enable = lib.mkDefault cfg.auth.enable;
+      m365Reauth.enable = lib.mkDefault cfg.auth.enable;
+      chromeToPassSync.enable = lib.mkDefault cfg.auth.enable;
+    };
     home.packages = lib.mkIf cfg.auth.enable [ ubuntuInstaller ];
   };
 }
