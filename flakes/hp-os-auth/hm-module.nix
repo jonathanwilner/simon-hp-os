@@ -17,11 +17,12 @@ let
     else
       pkgs.callPackage ./package.nix { };
 
-  passWithOtp =
+  passWithOtp = lib.hiPrio (
     if pkgs.pass ? withExtensions then
       pkgs.pass.withExtensions (exts: [ exts.pass-otp ])
     else
-      pkgs.pass;
+      pkgs.pass
+  );
 
   allowlistPath = "${config.home.homeDirectory}/.config/hpos-auth/allowlist.json";
   dmsDir = builtins.path {

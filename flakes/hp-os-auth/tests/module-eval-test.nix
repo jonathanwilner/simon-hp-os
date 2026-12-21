@@ -274,13 +274,21 @@ let
     assert enrollSvc.serviceConfig.User == "jonathan";
     assert (builtins.attrNames validEnrollEval.config.security.pam.services) == (builtins.attrNames baselineEval.config.security.pam.services);
     true;
+  passCollisionEnv = pkgs.buildEnv {
+    name = "hp-os-auth-pass-collision-test";
+    paths = [ pkgs.pass ] ++ hmStandaloneEval.config.home.packages;
+  };
 in
 pkgs.runCommand "hp-os-auth-module-eval-check"
   {
     bootEscapeRunner = pkgs.writeShellScript "test-boot-escape" bootEscapeText;
+    inherit passCollisionEnv;
   }
   ''
     set -euo pipefail
+
+    # Verify buildEnv with bare pkgs.pass + home.packages succeeds without passmenu collision
+    test -x "${passCollisionEnv}/bin/pass"
 
     # Verify packaged binaries and desktop entry exist
     test -x "${pkg}/bin/hp-os-auth"
