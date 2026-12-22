@@ -425,17 +425,17 @@
         "nixpkgs": "nixpkgs_5"
       },
       "locked": {
-        "lastModified": 1797300966,
-        "narHash": "sha256-X8cJ2OJaTFL4eUGsB8i2ppQ1NIUsI6519/h87CvE/58=",
+        "lastModified": 1797921796,
+        "narHash": "sha256-NphUL8JLpqskSg8+uC3PTuydvDKsgHgURNFnx+kmUhc=",
         "owner": "jonathanwilner",
         "repo": "passless",
-        "rev": "1b22f9658e6d95e5f542f397c564f3ca08d4cd2c",
+        "rev": "9e93dae06f9b72557ff431a50c972b80a8977276",
         "type": "github"
       },
       "original": {
         "owner": "jonathanwilner",
         "repo": "passless",
-        "rev": "1b22f9658e6d95e5f542f397c564f3ca08d4cd2c",
+        "rev": "9e93dae06f9b72557ff431a50c972b80a8977276",
         "type": "github"
       }
     },
