@@ -537,6 +537,18 @@ def write_state(path, text):
     os.replace(temporary, path)
 
 
+def should_apply_solar_mode(current: dict, previous: dict | None, solar_mode: str) -> bool:
+    """Return True when the solar mode should drive the shell, respecting manual toggles within a solar window."""
+    hpos_pref = str(current.get('hposAppearance') or '').strip().lower()
+    if hpos_pref == 'auto':
+        return current.get('mode') != solar_mode
+    if not isinstance(previous, dict):
+        return True
+    prev_solar = previous.get('solar_mode') or previous.get('mode')
+    # Transition only when sunrise or sunset actually changes the solar phase.
+    return prev_solar != solar_mode
+
+
 def apply(session, status, appearance, state):
     check_session(session)
     appearance_bin = resolve_appearance_binary(appearance, session)
@@ -547,22 +559,30 @@ def apply(session, status, appearance, state):
             env[name] = session['env'][name]
     ipc = [session['executable'], 'ipc', '--pid', str(session['pid']), 'call', 'colorMode']
     current = json.loads(run([*ipc, 'get'], env=env, check=True).stdout)
-    identity = {'pid': session['pid'], 'start': session['start'], 'mode': status['mode'],
-                'publisher': str(Path(appearance_bin).resolve())}
     try:
         previous = json.loads(state.read_text()).get('applied')
     except (OSError, ValueError):
         previous = None
-    if current['mode'] != status['mode'] or previous != identity:
+    drive_solar = should_apply_solar_mode(current, previous, status['mode'])
+    effective_mode = status['mode'] if drive_solar else (current.get('mode') if current.get('mode') in ('light', 'dark') else status['mode'])
+    identity = {'pid': session['pid'], 'start': session['start'], 'mode': effective_mode,
+                'solar_mode': status['mode'], 'publisher': str(Path(appearance_bin).resolve())}
+    if drive_solar or previous != identity:
         check_session(session)
-        if current['mode'] != status['mode']:
-            run([*ipc, 'set', status['mode']], env=env, check=True)
+        if drive_solar and current.get('mode') != status['mode']:
+            hpos_pref = str(current.get('hposAppearance') or '').strip().lower()
+            target_arg = f"auto:{status['mode']}" if hpos_pref == 'auto' else status['mode']
+            res = run([*ipc, 'set', target_arg], env=env, check=True)
+            if 'Unknown mode' in (res.stdout or ''):
+                run([*ipc, 'set', status['mode']], env=env, check=True)
         # Use the tested publisher on the live private bus and the user bus.
-        run([appearance_bin, status['mode']], env=env, check=True)
+        run([appearance_bin, effective_mode], env=env, check=True)
         check_session(session)
         owner = Path(env.get('XDG_STATE_HOME', str(Path.home() / '.local/state'))) / 'hp-os/appearance-owner'
         # The publisher's parent is this short-lived timer, so retain shell ownership.
         write_state(owner, str(session['pid']) + '\n')
+    if not drive_solar and current.get('mode') != status['mode']:
+        status['manual_override'] = effective_mode
     status['applied'] = identity
     write_state(state, json.dumps(status, indent=2) + '\n')
 

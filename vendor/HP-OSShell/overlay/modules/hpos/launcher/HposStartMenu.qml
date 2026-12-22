@@ -51,9 +51,11 @@ PanelWindow {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
     Rectangle {
         id: panel
+        readonly property color hoverFill: HposTokens.dark ? "#285291ff" : "#160a59f7"
         anchors.fill: parent
         radius: 20
-        color: HposTokens.dark ? "#b0242730" : "#b0f5f7fa"
+        color: HposTokens.tint("THICK")
+        border.width: 1
         border.color: HposTokens.outline
         MouseArea { anchors.fill: parent; onClicked: root.submenu = "" }
         focus: true
@@ -80,7 +82,7 @@ PanelWindow {
                     required property var modelData
                     width: ListView.view.width; height: 58
                     onClicked: HposStartState.openFile(modelData.url)
-                    background: Rectangle { radius: 8; color: parent.hovered ? "#190a59f7" : "transparent" }
+                    background: Rectangle { radius: 8; color: parent.hovered ? panel.hoverFill : "transparent" }
                     contentItem: RowLayout {
                         spacing: 12
                         MaterialSymbol { text: "description"; iconSize: 28; color: HposTokens.accent }
@@ -104,7 +106,7 @@ PanelWindow {
                 text: HposTokens.tr("All ›", "全部 ›")
                 font.family: HposTokens.fontFamily
                 onClicked: { HposStartState.showAll() }
-                background: Rectangle { radius: 8; color: parent.hovered ? "#190a59f7" : "transparent" }
+                background: Rectangle { radius: 8; color: parent.hovered ? panel.hoverFill : "transparent" }
                 contentItem: HposText { text: parent.text; color: HposTokens.secondary; verticalAlignment: Text.AlignVCenter }
             }
             ListView {
@@ -115,7 +117,7 @@ PanelWindow {
                     required property var modelData
                     width: 101; height: 104
                     onClicked: HposStartState.openApp(modelData)
-                    background: Rectangle { radius: 10; color: parent.hovered ? "#190a59f7" : "transparent" }
+                    background: Rectangle { radius: 10; color: parent.hovered ? panel.hoverFill : "transparent" }
                     Image {
                         id: icon
                         anchors.horizontalCenter: parent.horizontalCenter; y: 8
@@ -136,14 +138,14 @@ PanelWindow {
             Rectangle {
                 y: -panel.radius; width: parent.width; height: parent.height + panel.radius
                 radius: panel.radius
-                color: HposTokens.dark ? "#20ffffff" : "#1affffff"
+                color: HposTokens.dark ? "#16ffffff" : "#0c18212b"
             }
 
             Button {
                 id: userButton
                 x: 28; anchors.verticalCenter: parent.verticalCenter; height: 48; width: Math.min(230, panel.width - 180)
                 onClicked: root.submenu = root.submenu === "user" ? "" : "user"
-                background: Rectangle { radius: 10; color: parent.hovered ? "#190a59f7" : "transparent" }
+                background: Rectangle { radius: 10; color: parent.hovered ? panel.hoverFill : "transparent" }
                 contentItem: RowLayout {
                     spacing: 12
                     MaterialSymbol { text: "account_circle"; iconSize: 40; color: HposTokens.secondary }
@@ -151,40 +153,52 @@ PanelWindow {
                 }
                 Accessible.name: HposTokens.tr("User account", "用户账户")
             }
-            Button { anchors.right: power.left; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: "settings"; width: 40; height: 40; Accessible.name: "Settings"; background: Rectangle { radius: 8; color: parent.hovered ? "#190a59f7" : "transparent" } contentItem: MaterialSymbol { text: parent.text; iconSize: 24; color: HposTokens.text } onClicked: { root.settingsRequested(); root.close() } }
-            Button { id: power; anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter; text: "power_settings_new"; width: 40; height: 40; Accessible.name: "Power"; background: Rectangle { radius: 8; color: parent.hovered ? "#190a59f7" : "transparent" } contentItem: MaterialSymbol { text: parent.text; iconSize: 24; color: HposTokens.text } onClicked: root.submenu = root.submenu === "power" ? "" : "power" }
+            Button { anchors.right: power.left; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: "settings"; width: 40; height: 40; Accessible.name: "Settings"; background: Rectangle { radius: 8; color: parent.hovered ? panel.hoverFill : "transparent" } contentItem: MaterialSymbol { text: parent.text; iconSize: 24; color: HposTokens.text } onClicked: { root.settingsRequested(); root.close() } }
+            Button { id: power; anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter; text: "power_settings_new"; width: 40; height: 40; Accessible.name: "Power"; background: Rectangle { radius: 8; color: parent.hovered ? panel.hoverFill : "transparent" } contentItem: MaterialSymbol { text: parent.text; iconSize: 24; color: HposTokens.text } onClicked: root.submenu = root.submenu === "power" ? "" : "power" }
         }
         Rectangle {
             visible: root.submenu.length > 0
             x: root.submenu === "power" ? parent.width - width - 24 : 24
             y: footer.y - height - 8; width: 240
             height: menuColumn.implicitHeight + 16
-            radius: 12; color: HposTokens.surface; border.color: HposTokens.outline
+            radius: 12; color: HposTokens.surface; border.width: 1; border.color: HposTokens.outline
             Column {
-                id: menuColumn; x: 8; y: 8; width: parent.width - 16
-                Button { visible: root.submenu === "user"; width: parent.width; text: HposTokens.tr("Current user: ", "当前用户：") + SystemInfo.username; onClicked: { root.submenu = ""; account.open() } }
-                Button { visible: root.submenu === "power"; width: parent.width; text: HposTokens.tr("Lock screen", "锁屏"); onClicked: { HposStartState.lock() } }
-                Button { visible: root.submenu === "user"; width: parent.width; text: HposTokens.tr("Log out", "退出登录"); onClicked: { root.submenu = ""; root.confirmLogout = true } }
-                Button { visible: root.submenu === "user"; width: parent.width; text: HposTokens.tr("User settings", "用户设置"); onClicked: { root.submenu = ""; HposStartState.openAccountSettings() } }
+                id: menuColumn; x: 8; y: 8; width: parent.width - 16; spacing: 4
+                HposButton { visible: root.submenu === "user"; width: parent.width; text: HposTokens.tr("Current user: ", "当前用户：") + SystemInfo.username; onClicked: { root.submenu = ""; account.open() } }
+                HposButton { visible: root.submenu === "power"; width: parent.width; text: HposTokens.tr("Lock screen", "锁屏"); onClicked: { HposStartState.lock() } }
+                HposButton { visible: root.submenu === "user"; width: parent.width; text: HposTokens.tr("Log out", "退出登录"); onClicked: { root.submenu = ""; root.confirmLogout = true } }
+                HposButton { visible: root.submenu === "user"; width: parent.width; text: HposTokens.tr("User settings", "用户设置"); onClicked: { root.submenu = ""; HposStartState.openAccountSettings() } }
             }
         }
         Dialog {
-            id: account; anchors.centerIn: parent; modal: true
-            title: HposTokens.tr("Account details", "账户详情")
-            standardButtons: Dialog.Close
+            id: account; anchors.centerIn: parent; modal: true; padding: 20
+            background: HposDialog {}
+            header: HposText { leftPadding: 20; topPadding: 16; text: HposTokens.tr("Account details", "账户详情"); role: "title" }
+            footer: RowLayout {
+                Item { Layout.fillWidth: true }
+                HposButton { Layout.margins: 16; text: Translation.tr("Close"); emphasized: true; onClicked: account.close() }
+            }
             ColumnLayout {
+                spacing: 12
                 HposText { text: SystemInfo.username }
-                HposText { text: Quickshell.env("HOME"); Layout.maximumWidth: panel.width - 100; elide: Text.ElideMiddle }
-                Button { text: HposTokens.tr("Open Home", "打开主目录"); onClicked: { account.close(); HposStartState.openFile("file://" + Quickshell.env("HOME")) } }
-                Button { text: "HP-OS Settings"; onClicked: { account.close(); root.settingsRequested(); root.close() } }
+                HposText { text: Quickshell.env("HOME"); role: "secondary"; Layout.maximumWidth: panel.width - 100; elide: Text.ElideMiddle }
+                HposButton { text: HposTokens.tr("Open Home", "打开主目录"); onClicked: { account.close(); HposStartState.openFile("file://" + Quickshell.env("HOME")) } }
+                HposButton { text: "HP-OS Settings"; onClicked: { account.close(); root.settingsRequested(); root.close() } }
             }
         }
         Dialog {
-            anchors.centerIn: parent; modal: true; visible: root.confirmLogout
-            title: HposTokens.tr("Log out?", "退出登录？")
-            standardButtons: Dialog.Ok | Dialog.Cancel
+            id: logoutDialog
+            anchors.centerIn: parent; modal: true; visible: root.confirmLogout; padding: 20
+            background: HposDialog {}
+            header: HposText { leftPadding: 20; topPadding: 16; text: HposTokens.tr("Log out?", "退出登录？"); role: "title" }
             onAccepted: { HposStartState.logOut() }
             onRejected: root.confirmLogout = false
+            footer: RowLayout {
+                spacing: 8
+                Item { Layout.fillWidth: true }
+                HposButton { Layout.bottomMargin: 16; text: Translation.tr("Cancel"); onClicked: logoutDialog.reject() }
+                HposButton { Layout.rightMargin: 16; Layout.bottomMargin: 16; text: HposTokens.tr("Log out", "退出登录"); emphasized: true; onClicked: logoutDialog.accept() }
+            }
             HposText { text: HposTokens.tr("Your open applications will close.", "打开的应用将关闭。"); wrapMode: Text.WordWrap }
         }
     }

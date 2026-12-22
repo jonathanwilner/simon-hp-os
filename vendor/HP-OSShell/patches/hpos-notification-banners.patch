@@ -47,10 +47,18 @@ index 83ac7f0..20850fb 100644
          }
          height: Math.min(panel.room, contents.contentHeight + root.contentPadding * 2)
 diff --git a/modules/iris/notificationPopup/IrisBanners.qml b/modules/iris/notificationPopup/IrisBanners.qml
-index 1d230fe..c20b78d 100644
+index 1d230fe..a4a5b65 100644
 --- a/modules/iris/notificationPopup/IrisBanners.qml
 +++ b/modules/iris/notificationPopup/IrisBanners.qml
-@@ -30,6 +30,9 @@ Item {
+@@ -13,6 +13,7 @@ import qs.modules.common.functions
+ import qs.modules.common.widgets
+ import qs.modules.iris.frame
+ import qs.modules.iris.style
++import qs.modules.hpos.design
+ import qs.modules.iris.components
+ import qs.modules.iris.state
+ 
+@@ -30,6 +31,9 @@ Item {
          && (root.popups.length > 0 || exitLinger.running)
      readonly property var hitRect: root.present && popupColumn.contentHeight > 0
          ? { x: popupColumn.x, y: popupColumn.y, width: popupColumn.width, height: popupColumn.height } : null
@@ -60,7 +68,7 @@ index 1d230fe..c20b78d 100644
      readonly property var options: Config.options?.iris?.notifications ?? ({})
      readonly property var barOptions: Config.options?.iris?.bar ?? ({})
      readonly property string islandEdge: IrisFrame.islandEdge
-@@ -92,6 +95,11 @@ Item {
+@@ -92,6 +96,11 @@ Item {
      }
      // The Island's live bodies (its chassis and page, not its satellites), from the chassis field.
      property var islandShapes: []
@@ -72,7 +80,7 @@ index 1d230fe..c20b78d 100644
      // Below whatever the Island takes up now, expanded included and while it moves, never over it.
      readonly property real islandClear: {
          if (root.islandSide) return 0
-@@ -114,16 +122,18 @@ Item {
+@@ -114,16 +123,18 @@ Item {
              : (root.width - popupColumn.width) / 2
          readonly property real placedInset: Math.max(IrisFrame.safeInset(root.placedTop ? "top" : "bottom", root.screenName),
              root.bodiesReach(popupColumn.placedX, popupColumn.placedX + popupColumn.width)) + root.placedGap
@@ -94,7 +102,7 @@ index 1d230fe..c20b78d 100644
          width: Math.min(root.popupWidth - 16, parent.width - 16)
          height: Math.max(1, popupColumn.contentHeight)
          spacing: 8 * root.d
-@@ -179,7 +189,7 @@ Item {
+@@ -179,7 +190,7 @@ Item {
              property real leave: 0
              readonly property bool swiped: Math.abs(banner.swipe) > 1
              readonly property real bloom: Math.min(banner.appear, banner.swiped ? 1 : 1 - banner.leave)
@@ -103,7 +111,7 @@ index 1d230fe..c20b78d 100644
              // Measured a tick later: wrapped text re-measures inside the layout while the plate's height is read.
              readonly property real measuredHeight: root.designed ? (designBanner.item?.implicitHeight ?? 0) : content.implicitHeight + 24 * root.d
              property real fullHeight: banner.measuredHeight
-@@ -230,13 +240,13 @@ Item {
+@@ -230,13 +241,13 @@ Item {
              Rectangle {
                  id: plate
                  // A Design's banner sweeps in from the edge it gathers on at its full size.
@@ -121,7 +129,7 @@ index 1d230fe..c20b78d 100644
                  readonly property real islandLift: {
                      void (banner.y + popupColumn.y + popupColumn.contentY + popupColumn.height)
                      if (root.placed) return root.placedSide !== 0 ? 0 : root.placedTop ? -18 * root.d : 18 * root.d
-@@ -244,9 +254,9 @@ Item {
+@@ -244,12 +255,16 @@ Item {
                      const at = banner.mapToItem(root, 0, 0)
                      return (root.island.y + root.island.height / 2) - (at.y + root.bubbleSize / 2)
                  }
@@ -129,11 +137,21 @@ index 1d230fe..c20b78d 100644
 +                y: (root.hposFamily || root.designed) ? 0 : Math.round(plate.islandLift * (1 - banner.bloom))
                  opacity: Math.min(1, banner.bloom * 3) * banner.fade
 -                radius: Math.min(height / 2, root.bubbleSize / 2 + (Math.round(22 * root.d) - root.bubbleSize / 2) * banner.bloom)
+-                color: root.overPlace && !root.designed ? IrisStyle.surfaceOpaque : "transparent"
+-                border.width: banner.critical && !root.designed ? 1 : root.overPlace && !root.designed ? 1 : 0
+-                border.color: banner.critical ? IrisStyle.tintBorder(IrisStyle.danger) : IrisStyle.hairline
 +                radius: root.hposFamily ? 18 * root.d : Math.min(height / 2, root.bubbleSize / 2 + (Math.round(22 * root.d) - root.bubbleSize / 2) * banner.bloom)
-                 color: root.overPlace && !root.designed ? IrisStyle.surfaceOpaque : "transparent"
-                 border.width: banner.critical && !root.designed ? 1 : root.overPlace && !root.designed ? 1 : 0
-                 border.color: banner.critical ? IrisStyle.tintBorder(IrisStyle.danger) : IrisStyle.hairline
-@@ -331,7 +341,7 @@ Item {
++                color: root.hposFamily
++                    ? Qt.rgba(HposTokens.elevated.r, HposTokens.elevated.g, HposTokens.elevated.b,
++                        HposTokens.reducedTransparency ? 1 : (HposTokens.dark ? 0.88 : 0.84))
++                    : (root.overPlace && !root.designed ? IrisStyle.surfaceOpaque : "transparent")
++                border.width: (banner.critical && !root.designed) || root.hposFamily || (root.overPlace && !root.designed) ? 1 : 0
++                border.color: banner.critical ? IrisStyle.tintBorder(IrisStyle.danger)
++                    : (root.hposFamily ? HposTokens.outline : IrisStyle.hairline)
+ 
+                 Timer {
+                     id: dismissLater
+@@ -331,7 +346,7 @@ Item {
                              color: IrisStyle.textSecondary
                              font.pixelSize: IrisStyle.typeLabel
                              wrapMode: Text.Wrap
@@ -142,7 +160,7 @@ index 1d230fe..c20b78d 100644
                              elide: Text.ElideRight
                          }
                          IrisText {
-@@ -356,7 +366,7 @@ Item {
+@@ -356,7 +371,7 @@ Item {
                                      id: actionButton
                                      required property var modelData
                                      implicitHeight: Math.round(28 * root.d)
@@ -151,7 +169,7 @@ index 1d230fe..c20b78d 100644
                                      buttonRadius: IrisStyle.capsule(height)
                                      buttonRadiusPressed: IrisStyle.capsule(height)
                                      colBackground: IrisStyle.fill
-@@ -366,6 +376,8 @@ Item {
+@@ -366,6 +381,8 @@ Item {
                                      IrisText {
                                          id: actionLabel
                                          anchors.centerIn: parent
@@ -161,10 +179,17 @@ index 1d230fe..c20b78d 100644
                                          font.pixelSize: IrisStyle.typeMeta
                                          font.weight: IrisStyle.weight(Font.Medium)
 diff --git a/modules/iris/notificationPopup/IrisNotificationPopup.qml b/modules/iris/notificationPopup/IrisNotificationPopup.qml
-index e49e6a1..0196310 100644
+index e49e6a1..0b84ac6 100644
 --- a/modules/iris/notificationPopup/IrisNotificationPopup.qml
 +++ b/modules/iris/notificationPopup/IrisNotificationPopup.qml
-@@ -20,6 +20,9 @@ import qs.modules.iris.state
+@@ -14,12 +14,16 @@ import qs.modules.common.functions
+ import qs.modules.common.widgets
+ import qs.modules.iris.frame
+ import qs.modules.iris.style
++import qs.modules.hpos.design
+ import qs.modules.iris.components
+ import qs.modules.iris.field as Field
+ import qs.modules.iris.state
  
  PanelWindow {
      id: root
@@ -174,7 +199,7 @@ index e49e6a1..0196310 100644
      readonly property var options: Config.options?.iris?.notifications ?? ({})
      readonly property var barOptions: Config.options?.iris?.bar ?? ({})
      readonly property bool barTop: String(root.barOptions?.position ?? "top") === "top"
-@@ -31,7 +34,7 @@ PanelWindow {
+@@ -31,7 +35,7 @@ PanelWindow {
          return ["topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"].includes(value) ? value : "island"
      }
      readonly property bool placed: root.position !== "island"
@@ -183,7 +208,7 @@ index e49e6a1..0196310 100644
      readonly property int placedSide: root.position.endsWith("Left") ? -1 : root.position.endsWith("Right") ? 1 : 0
      readonly property real topOffset: root.placed ? Math.round(12 * root.d) + IrisFrame.musicReach(root.fromBottom ? "bottom" : "top") : (root.barTop
          ? (Number(root.barOptions?.height ?? 42) + ((root.barOptions?.notch ?? false) ? 0 : Number(root.barOptions?.margin ?? 8) * 2) + 10) * root.d
-@@ -68,7 +71,7 @@ PanelWindow {
+@@ -68,7 +72,7 @@ PanelWindow {
      readonly property real popupWidth: Math.min(Math.max(260, (root.screen?.width ?? 1920) - 16),
          Math.max(340, Number(root.options?.width ?? 380) * root.d) + 16)
      implicitWidth: root.screen?.width ?? root.popupWidth
@@ -192,7 +217,7 @@ index e49e6a1..0196310 100644
      mask: Region { item: popupColumn }
      readonly property var island: IrisState.islandGeometry?.[root.screen?.name ?? ""] ?? null
      readonly property real bubbleSize: Math.round(44 * root.d)
-@@ -100,10 +103,12 @@ PanelWindow {
+@@ -100,10 +104,12 @@ PanelWindow {
      ListView {
          IrisScrollFeel {}
          id: popupColumn
@@ -207,7 +232,7 @@ index e49e6a1..0196310 100644
          verticalLayoutDirection: root.fromBottom ? ListView.BottomToTop : ListView.TopToBottom
          width: Math.min(root.popupWidth - 16, parent.width - 16)
          height: Math.max(1, popupColumn.contentHeight)
-@@ -184,7 +189,7 @@ PanelWindow {
+@@ -184,7 +190,7 @@ PanelWindow {
              property real leave: 0
              readonly property bool swiped: Math.abs(banner.swipe) > 1
              readonly property real bloom: Math.min(banner.appear, banner.swiped ? 1 : 1 - banner.leave)
@@ -216,7 +241,12 @@ index e49e6a1..0196310 100644
              // Measured a tick later: wrapped text re-measures inside the layout while the plate's height is read.
              readonly property real measuredHeight: content.implicitHeight + 24 * root.d
              property real fullHeight: banner.measuredHeight
-@@ -244,20 +249,20 @@ PanelWindow {
+@@ -240,28 +246,31 @@ PanelWindow {
+                         : root.margins.top) + popupColumn.y + banner.y)
+                 sceneSize: Qt.size(root.screen?.width ?? 0, root.screen?.height ?? 0)
+                 shapes: plate.opacity > 0 ? [{ x: plate.x, y: plate.y, width: plate.width,
+-                    height: plate.height, radius: plate.radius, paints: true, fuse: 0 }] : []
++                    height: plate.height, radius: plate.radius, paints: true, id: "notification", fuse: 0 }] : []
              }
              ClippingRectangle {
                  id: plate
@@ -239,11 +269,21 @@ index e49e6a1..0196310 100644
                      * (1 - Math.min(1, Math.abs(banner.swipe) / (banner.width * 0.6)))
                  // Apple's Island: a capsule while it is one line, a deep round once it holds more.
 -                radius: Math.min(height / 2, root.bubbleSize / 2 + (Math.round(30 * root.d) - root.bubbleSize / 2) * banner.bloom)
+-                color: IrisStyle.bodyClip
+-                border.width: banner.critical ? 1 : 0
 +                radius: root.hposFamily ? 18 * root.d : Math.min(height / 2, root.bubbleSize / 2 + (Math.round(30 * root.d) - root.bubbleSize / 2) * banner.bloom)
-                 color: IrisStyle.bodyClip
-                 border.width: banner.critical ? 1 : 0
++                color: root.hposFamily
++                    ? Qt.rgba(HposTokens.elevated.r, HposTokens.elevated.g, HposTokens.elevated.b,
++                        HposTokens.reducedTransparency ? 1 : (HposTokens.dark ? 0.88 : 0.84))
++                    : IrisStyle.bodyClip
++                border.width: (banner.critical || root.hposFamily) ? 1 : 0
                  border.color: banner.critical ? IrisStyle.tintBorder(IrisStyle.danger)
-@@ -343,7 +348,7 @@ PanelWindow {
+-                    : ColorUtils.applyAlpha(IrisStyle.border, IrisStyle.border.a * banner.bloom)
++                    : (root.hposFamily ? HposTokens.outline : ColorUtils.applyAlpha(IrisStyle.border, IrisStyle.border.a * banner.bloom))
+ 
+                 Timer {
+                     id: dismissLater
+@@ -343,7 +352,7 @@ PanelWindow {
                                  color: IrisStyle.textSecondary
                                  font.pixelSize: banner.callStyle ? IrisStyle.typeMeta : IrisStyle.typeLabel
                                  wrapMode: Text.Wrap
@@ -252,7 +292,7 @@ index e49e6a1..0196310 100644
                                  elide: Text.ElideRight
                              }
                          }
-@@ -512,7 +517,7 @@ PanelWindow {
+@@ -512,7 +521,7 @@ PanelWindow {
          property bool main: false
          property string label: ""
          implicitHeight: Math.round(32 * root.d)
@@ -261,7 +301,7 @@ index e49e6a1..0196310 100644
          buttonRadius: IrisStyle.capsule(height)
          buttonRadiusPressed: IrisStyle.capsule(height)
          colBackground: capsule.main ? IrisStyle.accent : IrisStyle.fill
-@@ -532,6 +537,8 @@ PanelWindow {
+@@ -532,6 +541,8 @@ PanelWindow {
              }
              IrisText {
                  anchors.verticalCenter: parent.verticalCenter

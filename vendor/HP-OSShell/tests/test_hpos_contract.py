@@ -542,6 +542,106 @@ values=[];Config.options.panelFamily='iris';handle(event());assert.deepEqual(val
                 subprocess.run(['patch', '--batch', '-s', '-p1', '-d', str(base)], input=file_diff, text=True, check=True)
                 self.assertEqual(self.read(name), dest.read_text(), name)
 
+    def test_dark_and_light_mode_surfaces_and_popups_meet_wcag_aa_contrast(self):
+        tokens = (ROOT / 'overlay/modules/hpos/design/HposTokens.qml').read_text()
+        style = self.read('modules/iris/style/IrisStyle.qml')
+        banners = self.read('modules/iris/notificationPopup/IrisBanners.qml')
+        popup = self.read('modules/iris/notificationPopup/IrisNotificationPopup.qml')
+        theme = self.read('services/ThemeService.qml')
+        loader = self.read('services/MaterialThemeLoader.qml')
+
+        # Notification banners and fallback popups must carry explicit elevated surfaces, borders, and THICK thickness.
+        self.assertIn('HposTokens.elevated', banners)
+        self.assertIn('HposTokens.outline', banners)
+        self.assertIn('id: "notification"', popup)
+        self.assertIn('HposTokens.elevated', popup)
+        self.assertIn('HposTokens.outline', popup)
+        self.assertIn('fillInk: HposTokens.active ? HposTokens.text', style)
+        self.assertIn('textSecondary: HposTokens.active ? HposTokens.secondary', style)
+        self.assertIn('textTertiary: HposTokens.active ? HposTokens.tertiary', style)
+        self.assertIn('border: HposTokens.active ? HposTokens.outline', style)
+        self.assertIn('MaterialThemeLoader.setDarkMode(value === "dark")', tokens)
+        self.assertIn('function setSolarDarkMode(dark: bool): void', loader)
+        self.assertIn('hposAppearance: String(Config.options?.hpos?.appearance ?? "auto")', theme)
+
+        # Verify hposThickness and hposFieldThickness promote banner:* and control-center (even with paints: false) to THICK.
+        node = shutil.which('node')
+        if node:
+            thick_fn = style.split('function hposThickness(id: string): string {', 1)[1].split('\n    }', 1)[0]
+            field_fn = style.split('function hposFieldThickness(shapes: var): string {', 1)[1].split('\n    }', 1)[0]
+            script = """
+const assert = require('node:assert/strict');
+const HposTokens = { materialNames: ['ULTRA_THIN', 'THIN', 'REGULAR', 'THICK', 'ULTRA_THICK'] };
+const root = {
+  hposThickness(id) { THICK_BODY },
+  hposFieldThickness(shapes) { FIELD_BODY }
+};
+assert.equal(root.hposThickness('banner:369'), 'THICK');
+assert.equal(root.hposThickness('control-center'), 'THICK');
+assert.equal(root.hposThickness('notification'), 'THICK');
+assert.equal(root.hposFieldThickness([{ id: 'dock', paints: true }]), 'ULTRA_THIN');
+assert.equal(root.hposFieldThickness([{ id: 'dock', paints: true }, { id: 'banner:369', paints: false }]), 'THICK');
+assert.equal(root.hposFieldThickness([{ id: 'dock', paints: true }, { id: 'control-center', paints: false }]), 'THICK');
+""".replace('THICK_BODY', thick_fn).replace('FIELD_BODY', field_fn)
+            subprocess.run([node, '-e', script], check=True, capture_output=True, text=True)
+
+        # Verify WCAG AA contrast ratios across both Light and Dark modes over pure #000000 and pure #ffffff backdrops.
+        def parse_pair(prop: str) -> tuple[str, str]:
+            m = re.search(rf'property color {prop}:\s*dark\s*\?\s*"(#[0-9a-fA-F]+)"\s*:\s*"(#[0-9a-fA-F]+)"', tokens)
+            self.assertIsNotNone(m, prop)
+            return m.group(1), m.group(2)
+
+        def hex_rgb(h: str) -> tuple[float, float, float]:
+            raw = h.lstrip('#')
+            if len(raw) == 8:
+                raw = raw[2:]
+            return tuple(int(raw[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+        def rel_lum(rgb: tuple[float, float, float]) -> float:
+            lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+        def contrast(fg: tuple[float, float, float], bg: tuple[float, float, float]) -> float:
+            l1, l2 = rel_lum(fg), rel_lum(bg)
+            hi, lo = max(l1, l2), min(l1, l2)
+            return (hi + 0.05) / (lo + 0.05)
+
+        def blend(fg: tuple[float, float, float], bg: tuple[float, float, float], alpha: float) -> tuple[float, float, float]:
+            return tuple(fg[i] * alpha + bg[i] * (1.0 - alpha) for i in range(3))
+
+        surface_dark, surface_light = map(hex_rgb, parse_pair('surface'))
+        elevated_dark, elevated_light = map(hex_rgb, parse_pair('elevated'))
+        text_dark, text_light = map(hex_rgb, parse_pair('text'))
+        sec_dark, sec_light = map(hex_rgb, parse_pair('secondary'))
+        tert_dark, tert_light = map(hex_rgb, parse_pair('tertiary'))
+        acc_dark, acc_light = map(hex_rgb, parse_pair('accent'))
+        on_acc_dark, on_acc_light = map(hex_rgb, parse_pair('onAccent'))
+
+        # Accent & onAccent WCAG AA >= 4.5:1 in both modes.
+        self.assertGreaterEqual(contrast(acc_dark, surface_dark), 4.5)
+        self.assertGreaterEqual(contrast(on_acc_dark, acc_dark), 4.5)
+        self.assertGreaterEqual(contrast(acc_light, surface_light), 4.5)
+        self.assertGreaterEqual(contrast(on_acc_light, acc_light), 4.5)
+
+        for backdrop in ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)):
+            # Bar glass (ULTRA_THIN: 0.84 dark / 0.86 light) and Notification/Control Center glass (THICK: 0.94 dark / 0.95 light)
+            dark_bar_bg = blend(surface_dark, backdrop, 0.84)
+            light_bar_bg = blend(surface_light, backdrop, 0.86)
+            dark_popup_bg = blend(elevated_dark, blend(surface_dark, backdrop, 0.94), 0.88)
+            light_popup_bg = blend(elevated_light, blend(surface_light, backdrop, 0.95), 0.84)
+
+            self.assertGreaterEqual(contrast(text_dark, dark_bar_bg), 7.0)
+            self.assertGreaterEqual(contrast(sec_dark, dark_bar_bg), 4.5)
+            self.assertGreaterEqual(contrast(text_light, light_bar_bg), 7.0)
+            self.assertGreaterEqual(contrast(sec_light, light_bar_bg), 4.5)
+
+            self.assertGreaterEqual(contrast(text_dark, dark_popup_bg), 7.0)
+            self.assertGreaterEqual(contrast(sec_dark, dark_popup_bg), 4.5)
+            self.assertGreaterEqual(contrast(tert_dark, dark_popup_bg), 4.5)
+            self.assertGreaterEqual(contrast(text_light, light_popup_bg), 7.0)
+            self.assertGreaterEqual(contrast(sec_light, light_popup_bg), 4.5)
+            self.assertGreaterEqual(contrast(tert_light, light_popup_bg), 4.5)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

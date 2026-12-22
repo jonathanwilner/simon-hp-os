@@ -383,7 +383,7 @@ index cd43d91..cc27856 100644
              pointer.wheelAccumulator += delta
              const steps = Math.trunc(pointer.wheelAccumulator / 120)
 diff --git a/modules/iris/components/IrisDeviceList.qml b/modules/iris/components/IrisDeviceList.qml
-index 67a114c..1bc6821 100644
+index 67a114c..afe2868 100644
 --- a/modules/iris/components/IrisDeviceList.qml
 +++ b/modules/iris/components/IrisDeviceList.qml
 @@ -42,7 +42,7 @@ ColumnLayout {
@@ -1017,14 +1017,31 @@ index 948cfce..af32785 100644
  
          const cmd = ["swayidle", "-w"]
 diff --git a/services/MaterialThemeLoader.qml b/services/MaterialThemeLoader.qml
-index e78cb70..ce8efc3 100644
+index e78cb70..5fb5a5b 100644
 --- a/services/MaterialThemeLoader.qml
 +++ b/services/MaterialThemeLoader.qml
-@@ -47,6 +47,12 @@ Singleton {
+@@ -46,7 +46,29 @@ Singleton {
+     }
  
      // Toggle dark/light mode by running switchwall.sh with --mode and scheduling a reload.
++    function setSolarDarkMode(dark: bool): void {
++        Config.setNestedValue("appearance.customTheme.darkmode", dark)
++        Appearance.m3colors.darkmode = dark
++        if (Quickshell.env("INIR_SAFE_PREVIEW") === "1") return
++        darkModeProc.command = [
++            "bash",
++            Directories.wallpaperSwitchScriptPath,
++            "--mode", dark ? "dark" : "light",
++            "--noswitch"
++        ]
++        darkModeProc.running = true
++    }
++
      function setDarkMode(dark: bool): void {
-+        if (Config.options?.panelFamily === "hpos") Config.setNestedValue("hpos.appearance", dark ? "dark" : "light")
++        if (Config.options?.panelFamily === "hpos") {
++            Config.setNestedValue("hpos.appearance", dark ? "dark" : "light")
++            Appearance.m3colors.darkmode = dark
++        }
 +        if (Quickshell.env("INIR_SAFE_PREVIEW") === "1") {
 +            Config.setNestedValue("appearance.customTheme.darkmode", dark)
 +            Appearance.m3colors.darkmode = dark
@@ -1102,7 +1119,7 @@ index fc4e5d2..15585a4 100644
          if (loaded && !presets.some(p => p.id === id)) return false
          wanted = true
 diff --git a/services/ThemeService.qml b/services/ThemeService.qml
-index 1e6a50c..c437848 100644
+index 1e6a50c..a206c7b 100644
 --- a/services/ThemeService.qml
 +++ b/services/ThemeService.qml
 @@ -18,7 +18,7 @@ Singleton {
@@ -1122,12 +1139,21 @@ index 1e6a50c..c437848 100644
          root._log("[ThemeService] setTheme called with:", themeId);
          Config.setNestedValue(["appearance", "theme"], themeId)
          
-@@ -216,14 +217,14 @@ Singleton {
-             const wanted = String(mode ?? "").trim().toLowerCase()
-             if (wanted === "toggle") { Appearance.toggleDarkMode(); return "toggled" }
+@@ -213,17 +214,22 @@ Singleton {
+         target: "colorMode"
+         /// `dark`, `light` or `toggle`
+         function set(mode: string): string {
+-            const wanted = String(mode ?? "").trim().toLowerCase()
+-            if (wanted === "toggle") { Appearance.toggleDarkMode(); return "toggled" }
++            const raw = String(mode ?? "").trim().toLowerCase()
++            if (raw === "toggle") { Appearance.toggleDarkMode(); return "toggled" }
++            const autoSolar = raw === "auto:dark" || raw === "auto:light"
++            const wanted = autoSolar ? raw.slice(5) : raw
              if (!["dark", "light"].includes(wanted)) return "Unknown mode: dark, light or toggle"
 -            if (root.isAutoTheme) MaterialThemeLoader.setDarkMode(wanted === "dark")
-+            if (Config.options?.panelFamily === "hpos" || root.isAutoTheme) MaterialThemeLoader.setDarkMode(wanted === "dark")
++            if (autoSolar && Config.options?.panelFamily === "hpos" && (Config.options?.hpos?.appearance ?? "auto") === "auto")
++                MaterialThemeLoader.setSolarDarkMode(wanted === "dark")
++            else if (Config.options?.panelFamily === "hpos" || root.isAutoTheme) MaterialThemeLoader.setDarkMode(wanted === "dark")
              else if (Appearance.m3colors.darkmode !== (wanted === "dark")) Appearance.toggleDarkMode()
              return wanted
          }
@@ -1136,10 +1162,11 @@ index 1e6a50c..c437848 100644
              return JSON.stringify({
 -                mode: Appearance.m3colors.darkmode ? "dark" : "light",
 +                mode: Appearance.effectiveDarkMode ? "dark" : "light",
++                hposAppearance: String(Config.options?.hpos?.appearance ?? "auto"),
                  colourTheme: root.currentTheme,
                  saved: (Config.options?.appearance?.customTheme?.darkmode ?? true) ? "dark" : "light",
                  fromWallpaper: wallpaperThemingCfg?.autoDarkLightMode ?? false,
-@@ -245,6 +246,7 @@ Singleton {
+@@ -245,6 +251,7 @@ Singleton {
      }
  
      function applyCurrentTheme(applyExternal = defaultApplyExternal): void {

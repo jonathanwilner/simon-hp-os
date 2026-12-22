@@ -154,6 +154,24 @@ class FleetHpOsSyncTests(unittest.TestCase):
             self.assertEqual(session["executable"], str(qs_wrapper))
             self.assertEqual(schedule_mod.resolve_appearance_binary(None, session), str(appearance))
 
+    def test_appearance_schedule_preserves_manual_dark_mode_until_next_solar_transition(self):
+        # 1. Initial boot with no prior state applies solar mode.
+        self.assertTrue(schedule_mod.should_apply_solar_mode({"mode": "light", "hposAppearance": "light"}, None, "light"))
+        self.assertTrue(schedule_mod.should_apply_solar_mode({"mode": "dark", "hposAppearance": "dark"}, None, "light"))
+        # 2. Within the same daytime solar window (prev solar_mode == "light"), manual Dark Mode is preserved!
+        prev_daytime = {"pid": 100, "start": "111", "mode": "light", "solar_mode": "light", "publisher": "/bin/hp-os-appearance"}
+        self.assertFalse(schedule_mod.should_apply_solar_mode({"mode": "dark", "hposAppearance": "dark"}, prev_daytime, "light"))
+        # Even if quickshell refreshed to a new PID during daytime, manual Dark Mode stays preserved.
+        prev_daytime_dark = {"pid": 100, "start": "111", "mode": "dark", "solar_mode": "light", "publisher": "/bin/hp-os-appearance"}
+        self.assertFalse(schedule_mod.should_apply_solar_mode({"mode": "dark", "hposAppearance": "dark"}, prev_daytime_dark, "light"))
+        # 3. At sunset (solar_mode changes light -> dark) or next sunrise (dark -> light), solar transition applies.
+        self.assertTrue(schedule_mod.should_apply_solar_mode({"mode": "light", "hposAppearance": "light"}, prev_daytime, "dark"))
+        prev_night = {"pid": 100, "start": "111", "mode": "dark", "solar_mode": "dark", "publisher": "/bin/hp-os-appearance"}
+        self.assertTrue(schedule_mod.should_apply_solar_mode({"mode": "dark", "hposAppearance": "dark"}, prev_night, "light"))
+        # 4. When HP-OS appearance preference is "auto", solar mode always drives when mismatched.
+        self.assertTrue(schedule_mod.should_apply_solar_mode({"mode": "dark", "hposAppearance": "auto"}, prev_daytime, "light"))
+        self.assertFalse(schedule_mod.should_apply_solar_mode({"mode": "light", "hposAppearance": "auto"}, prev_daytime, "light"))
+
     def test_omdrop_dms_control_preserves_unseeded_home_and_merges_dms22_grid(self):
         import re
         import shutil

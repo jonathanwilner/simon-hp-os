@@ -92,5 +92,30 @@ class AppearanceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.apply('invalid')
 
+    def test_rewrites_dank_colors_css_and_switches_adw_gtk3_variants(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gtk3 = root / 'config/gtk-3.0'
+            gtk4 = root / 'config/gtk-4.0'
+            gtk3.mkdir(parents=True)
+            gtk4.mkdir(parents=True)
+            (gtk3 / 'settings.ini').write_text('[Settings]\ngtk-theme-name=adw-gtk3\n')
+            (gtk3 / 'dank-colors.css').write_text('@define-color window_fg_color #182431;\n')
+            (gtk4 / 'gtk.css').write_text('@import url("dank-colors.css");\n')
+            with patch.dict(os.environ, {
+                'XDG_CONFIG_HOME': str(root / 'config'),
+                'XDG_STATE_HOME': str(root / 'state'),
+                'XDG_RUNTIME_DIR': str(root / 'run'),
+            }), patch.object(module.subprocess, 'run'):
+                module.apply('dark')
+                self.assertIn('gtk-theme-name=adw-gtk3-dark', (gtk3 / 'settings.ini').read_text())
+                self.assertIn('@define-color window_bg_color #18191c;', (gtk3 / 'dank-colors.css').read_text())
+                self.assertIn('@define-color window_fg_color #f1f3f5;', (gtk3 / 'dank-colors.css').read_text())
+                self.assertIn('@define-color window_fg_color #f1f3f5;', (gtk4 / 'dank-colors.css').read_text())
+                module.apply('light')
+                self.assertIn('gtk-theme-name=adw-gtk3', (gtk3 / 'settings.ini').read_text())
+                self.assertIn('@define-color window_bg_color #ffffff;', (gtk3 / 'dank-colors.css').read_text())
+                self.assertIn('@define-color window_fg_color #18212b;', (gtk3 / 'dank-colors.css').read_text())
+
 if __name__ == '__main__':
     unittest.main()

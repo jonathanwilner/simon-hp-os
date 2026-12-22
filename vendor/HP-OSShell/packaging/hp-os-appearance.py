@@ -26,11 +26,70 @@ def apply(mode):
         if not assets.is_dir():  # source-tree tests
             assets = Path(__file__).with_name('files')
         apply_files_palette(files_profile, assets, mode)
-    # GTK3 applications also need the preference in settings.ini. Keep unrelated
-    # settings and custom theme names; switch the shipped Adwaita variants.
+    # GTK3/GTK4 applications also need the preference in settings.ini and, when
+    # dank-colors.css is imported by gtk.css, matching HarmonyOS 7 color definitions.
     gtk_theme = 'Adwaita-dark' if dark else 'Adwaita'
+    gtk_dank_css = (
+        '/* HP-OS HarmonyOS 7 GTK Colors */\n'
+        + (
+            '@define-color destructive_bg_color #e84026;\n'
+            '@define-color destructive_fg_color #ffffff;\n'
+            '@define-color error_bg_color #e84026;\n'
+            '@define-color error_fg_color #ffffff;\n'
+            '@define-color accent_color #5291ff;\n'
+            '@define-color accent_fg_color #071936;\n'
+            '@define-color accent_bg_color #5291ff;\n'
+            '@define-color window_bg_color #18191c;\n'
+            '@define-color window_fg_color #f1f3f5;\n'
+            '@define-color view_bg_color #202226;\n'
+            '@define-color view_fg_color #f1f3f5;\n'
+            '@define-color headerbar_bg_color #24262c;\n'
+            '@define-color headerbar_fg_color #f1f3f5;\n'
+            '@define-color sidebar_bg_color #202226;\n'
+            '@define-color sidebar_fg_color #f1f3f5;\n'
+            '@define-color secondary_sidebar_bg_color #18191c;\n'
+            '@define-color secondary_sidebar_fg_color #f1f3f5;\n'
+            '@define-color card_bg_color #24262c;\n'
+            '@define-color card_fg_color #f1f3f5;\n'
+            '@define-color overview_bg_color #18191c;\n'
+            '@define-color overview_fg_color #f1f3f5;\n'
+            '@define-color popover_bg_color #24262c;\n'
+            '@define-color popover_fg_color #f1f3f5;\n'
+            '@define-color dialog_bg_color #24262c;\n'
+            '@define-color dialog_fg_color #f1f3f5;\n'
+            if dark else
+            '@define-color destructive_bg_color #fa2a2d;\n'
+            '@define-color destructive_fg_color #ffffff;\n'
+            '@define-color error_bg_color #fa2a2d;\n'
+            '@define-color error_fg_color #ffffff;\n'
+            '@define-color accent_color #0a59f7;\n'
+            '@define-color accent_fg_color #ffffff;\n'
+            '@define-color accent_bg_color #0a59f7;\n'
+            '@define-color window_bg_color #ffffff;\n'
+            '@define-color window_fg_color #18212b;\n'
+            '@define-color view_bg_color #ffffff;\n'
+            '@define-color view_fg_color #18212b;\n'
+            '@define-color headerbar_bg_color #ffffff;\n'
+            '@define-color headerbar_fg_color #18212b;\n'
+            '@define-color sidebar_bg_color #f1f3f5;\n'
+            '@define-color sidebar_fg_color #18212b;\n'
+            '@define-color secondary_sidebar_bg_color #ffffff;\n'
+            '@define-color secondary_sidebar_fg_color #18212b;\n'
+            '@define-color card_bg_color #f1f3f5;\n'
+            '@define-color card_fg_color #18212b;\n'
+            '@define-color overview_bg_color #f1f3f5;\n'
+            '@define-color overview_fg_color #18212b;\n'
+            '@define-color popover_bg_color #ffffff;\n'
+            '@define-color popover_fg_color #18212b;\n'
+            '@define-color dialog_bg_color #ffffff;\n'
+            '@define-color dialog_fg_color #18212b;\n'
+        )
+        + '@define-color headerbar_backdrop_color @window_bg_color;\n'
+        + '@define-color sidebar_backdrop_color @sidebar_bg_color;\n'
+    )
     for version in ('gtk-3.0', 'gtk-4.0'):
-        path = config / version / 'settings.ini'
+        ver_dir = config / version
+        path = ver_dir / 'settings.ini'
         parser = configparser.ConfigParser(interpolation=None)
         parser.optionxform = str
         if path.exists():
@@ -39,18 +98,26 @@ def apply(mode):
             parser['Settings'] = {}
         settings = parser['Settings']
         settings['gtk-application-prefer-dark-theme'] = '1' if dark else '0'
-        if settings.get('gtk-theme-name', 'Adwaita') in ('Adwaita', 'Adwaita-dark'):
+        cur_gtk_theme = settings.get('gtk-theme-name', 'Adwaita')
+        if cur_gtk_theme in ('Adwaita', 'Adwaita-dark'):
             settings['gtk-theme-name'] = 'Adwaita-dark' if dark else 'Adwaita'
+        elif cur_gtk_theme in ('adw-gtk3', 'adw-gtk3-dark'):
+            settings['gtk-theme-name'] = 'adw-gtk3-dark' if dark else 'adw-gtk3'
         if version == 'gtk-3.0':
             gtk_theme = settings.get('gtk-theme-name', gtk_theme)
         from io import StringIO
         output = StringIO()
         parser.write(output, space_around_delimiters=False)
         atomic_write(path, output.getvalue())
-    # Keep Ghostty and Alacritty HarmonyOS palettes synchronized with HP-OS mode.
-    alacritty_variant = config / 'alacritty' / 'themes' / f'harmonyos-{mode}.toml'
-    if alacritty_variant.is_file():
-        atomic_write(config / 'alacritty' / 'harmonyos.toml', alacritty_variant.read_text())
+        dank_css = ver_dir / 'dank-colors.css'
+        gtk_css = ver_dir / 'gtk.css'
+        if dank_css.exists() or (gtk_css.exists() and 'dank-colors.css' in gtk_css.read_text(errors='ignore')):
+            atomic_write(dank_css, gtk_dank_css)
+    # Keep Ghostty and Alacritty HarmonyOS / HP-OS palettes synchronized with HP-OS mode.
+    for prefix, target_name in (('harmonyos', 'harmonyos.toml'), ('hp-os', 'hp-os.toml')):
+        alacritty_variant = config / 'alacritty' / 'themes' / f'{prefix}-{mode}.toml'
+        if alacritty_variant.is_file():
+            atomic_write(config / 'alacritty' / target_name, alacritty_variant.read_text())
     ghostty_variant = config / 'ghostty' / 'themes' / f'harmonyos-{mode}'
     if ghostty_variant.is_file():
         atomic_write(config / 'ghostty' / 'dms-theme.conf', f'theme = harmonyos-{mode}\n')
