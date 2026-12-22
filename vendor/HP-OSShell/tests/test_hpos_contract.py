@@ -368,6 +368,24 @@ assert.equal(anchor(null,1920,1080,2560,1440),null);
 """.replace('BODY',body)
         subprocess.run([node,'-e',script],check=True,capture_output=True,text=True)
 
+    def test_control_center_never_stalls_blank_glass_on_wayland(self):
+        source = self.read('modules/iris/control/IrisControlCenter.qml')
+        bar = self.read('modules/iris/bar/IrisBar.qml')
+        morph = self.read('modules/iris/components/IrisMorphSurface.qml')
+        spring = self.read('modules/iris/components/IrisSpring.qml')
+        relay = (ROOT / 'overlay/modules/hpos/controlcenter/RelayControl.qml').read_text()
+        self.assertIn('anchors.fill: parent', source)
+        self.assertIn('!(panel.armed || panel.progress > 0)', source)
+        self.assertIn('frost: panel.frost', source)
+        self.assertIn('readonly property bool resident: HposTokens.active && GlobalStates.deferredPanelsReady', bar)
+        self.assertIn('asynchronous: !controlCentreLoader.wanted', bar)
+        self.assertIn('function completeLaunch(): void', morph)
+        self.assertIn('root.Window.window?.requestUpdate()', morph)
+        self.assertIn('root.settles ? Math.min(1, Math.max(0.25, root.presentation / 0.35))', morph)
+        self.assertIn('function stepBy(ms: real): void', spring)
+        self.assertIn('if (gap >= 24)', spring)
+        self.assertIn('Accessible.checked: Boolean(root.state.active && !root.state.paused)', relay)
+
     def test_slider_delivered_wheel_respects_scroll_guard(self):
         source = self.read('modules/iris/components/IrisCapsuleSlider.qml')
         body = source.split('onWheel: wheel => {',1)[1].split('\n        }',1)[0]

@@ -33,7 +33,7 @@ let
       done
       printf 'ii\niris\nnihil\nwaffle\n' > plugins.list
     '';
-    patches = [ ../patches/inir-hpos.patch ../patches/hpos-style.patch ../patches/hpos-wallpaper-startup.patch ../patches/hpos-desktop-labels.patch ../patches/hpos-portable-icons.patch ../patches/hpos-notification-banners.patch ../patches/hpos-hide-bluebubbles-tray.patch ../patches/hpos-wallpaper-picker-and-thumbnails.patch ../patches/hpos-unified-search.patch ../patches/hpos-pulse-cpu.patch ../patches/hpos-media-key-osd.patch ../patches/hpos-centered-osd.patch ../patches/hpos-pam-service.patch ../patches/hpos-main-volume.patch ../patches/hpos-passkeys-bar.patch ];
+    patches = [ ../patches/inir-hpos.patch ../patches/hpos-style.patch ../patches/hpos-wallpaper-startup.patch ../patches/hpos-desktop-labels.patch ../patches/hpos-portable-icons.patch ../patches/hpos-notification-banners.patch ../patches/hpos-hide-bluebubbles-tray.patch ../patches/hpos-wallpaper-picker-and-thumbnails.patch ../patches/hpos-unified-search.patch ../patches/hpos-pulse-cpu.patch ../patches/hpos-media-key-osd.patch ../patches/hpos-centered-osd.patch ../patches/hpos-pam-service.patch ../patches/hpos-main-volume.patch ../patches/hpos-passkeys-bar.patch ../patches/hpos-control-center-render.patch ];
     postPatch = ''
       cp -r ${../overlay}/. .
       chmod -R u+w assets
@@ -71,6 +71,11 @@ let
       grep -q 'IrisPieces.openPasskeysCenter()' modules/iris/bar/IrisIsland.qml
       grep -q 'function openPasskeysCenter' modules/iris/pieces/IrisPieces.qml
       grep -q 'PasskeysControl' modules/hpos/controlcenter/HposControlCenter.qml
+      # Regression guard: keep Control Center pre-warmed and never paint empty glass before arming.
+      grep -q '!(panel.armed || panel.progress > 0)' modules/iris/control/IrisControlCenter.qml
+      grep -q 'function completeLaunch' modules/iris/components/IrisMorphSurface.qml
+      grep -q 'function stepBy' modules/iris/components/IrisSpring.qml
+      grep -q 'readonly property bool resident: HposTokens.active && GlobalStates.deferredPanelsReady' modules/iris/bar/IrisBar.qml
     '';
     installPhase = ''
       runHook preInstall

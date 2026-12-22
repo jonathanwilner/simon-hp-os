@@ -59,7 +59,7 @@ ColumnLayout {
                 enabled: !action.running && !launch.running
                 Accessible.name: HposTokens.tr("Toggle Relay clipboard sync", "切换 Relay 剪贴板同步")
                 Accessible.checkable: true
-                Accessible.checked: root.state.active && !root.state.paused
+                Accessible.checked: Boolean(root.state.active && !root.state.paused)
                 onClicked: root.toggle()
             }
             ColumnLayout {
