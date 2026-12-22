@@ -40,7 +40,7 @@ index 09f22e3..86b94b3 100644
              }
              }
 diff --git a/modules/iris/components/IrisMorphSurface.qml b/modules/iris/components/IrisMorphSurface.qml
-index a920016..77324de 100644
+index a920016..6422360 100644
 --- a/modules/iris/components/IrisMorphSurface.qml
 +++ b/modules/iris/components/IrisMorphSurface.qml
 @@ -181,14 +181,20 @@ Item {
@@ -68,15 +68,23 @@ index a920016..77324de 100644
      // Content that went missing after arming (Settings armed before its window had a size, so before its layout was asked
      // for) holds the launch, so the body never opens empty; for 400 ms at most, so a surface left empty still opens.
      property bool holdSpent: false
-@@ -432,8 +438,10 @@ Item {
+@@ -276,6 +282,7 @@ Item {
+         launchHold.restart()
+         root.armed = true
+         if (IrisMotionMeter.watching(root.motionSurface)) IrisMotionMeter.mark("armed")
++        if (root.settles && root.launchable) root.completeLaunch()
+     }
+     // Timers, not Qt.callLater: a Place unloads with its loader and a queued call would outlive it.
+     Timer { id: armLater; interval: 0; onTriggered: root.arm() }
+@@ -432,8 +439,10 @@ Item {
              y: root.contentTravels ? 0 : Math.round(root.y + root.rideY) - root.y - chassis.y
              width: root.width
              height: root.height
 -            opacity: root.warming ? root.warmth : root.drops
 -                ? IrisStyle.ramp(root.lagging, IrisStyle.dropRise, IrisStyle.dropSpan)
-+            opacity: root.warming ? (root.settles ? 0.25 : root.warmth)
++            opacity: root.warming ? (root.settles ? 0.9 : root.warmth)
 +                : !(root.armed || root.presentation > 0) ? 0
-+                : root.settles ? Math.min(1, Math.max(0.25, root.presentation / 0.35))
++                : root.settles ? Math.min(1, Math.max(0.9, root.presentation / 0.2))
 +                : root.drops ? IrisStyle.ramp(root.lagging, IrisStyle.dropRise, IrisStyle.dropSpan)
                  : IrisStyle.ramp(root.presentation, root.contentFadeStart, root.contentFadeSpan)
              scale: {
@@ -130,7 +138,7 @@ index a71db3d..b6aa974 100644
          if (dt <= 0) return
          const p = root.params(root.to >= root.value ? "emerge" : "recede")
 diff --git a/modules/iris/control/IrisControlCenter.qml b/modules/iris/control/IrisControlCenter.qml
-index 20850fb..ffd644c 100644
+index 20850fb..3b828e4 100644
 --- a/modules/iris/control/IrisControlCenter.qml
 +++ b/modules/iris/control/IrisControlCenter.qml
 @@ -16,6 +16,7 @@ import qs.modules.iris.state
@@ -147,16 +155,8 @@ index 20850fb..ffd644c 100644
      readonly property var fieldShapes: {
 -        void (panel.x + panel.y + panel.width + panel.height + panel.progress)
 -        if (!root.present || panel.width < 1) return []
-+        void (panel.x + panel.y + panel.width + panel.height + panel.progress + panel.frost)
++        void (panel.x + panel.y + panel.width + panel.height + panel.progress + (panel.armed ? 1 : 0))
 +        if (!root.present || !(panel.armed || panel.progress > 0) || panel.width < 1) return []
          const rect = panel.bodyRect
          if (rect.width <= 1 || rect.height <= 1) return []
          const joinOrigin = IrisStyle.cardJoins
-@@ -44,6 +45,7 @@ Item {
-             radius: rect.radius, paints: true,
-             fuse: root.fromPiece ? Math.round(IrisStyle.fuseDeep * joinRise) : IrisStyle.fuseDeep,
-             id: "control-center", glass: IrisStyle.surfaceGlass("controlCenter"),
-+            frost: panel.frost,
-             joins: root.fromPiece ? (joinRise > 0 ? String(root.positionOrigin?.fieldId ?? "") : "")
-                 : root.islandBody && root.scene.length === 0 ? "island" : "" }]
-         return shapes

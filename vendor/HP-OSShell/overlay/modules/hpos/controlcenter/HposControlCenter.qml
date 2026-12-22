@@ -360,6 +360,7 @@ ColumnLayout {
         // A single loader keeps inactive detail lists and their delegates out of the scene.
         Loader {
             Layout.fillWidth: true
+            visible: active
             active: ["network", "vpn", "bluetooth", "display", "system"].includes(root.picker)
             sourceComponent: root.picker === "network" ? networkDetails
                 : root.picker === "vpn" ? vpnDetails
