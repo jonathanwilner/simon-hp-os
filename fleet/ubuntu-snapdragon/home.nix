@@ -52,6 +52,18 @@ let
     export XDG_CURRENT_DESKTOP=niri
     exec ${pkgs.niri}/bin/niri --session --config ${config.xdg.configHome}/niri/snapdragon.kdl "$@"
   '';
+  portalGtk =
+    pkgs.xdg-desktop-portal-gtk-network or (pkgs.callPackage ../../pkgs/xdg-desktop-portal-gtk-network {
+      portalGtk = pkgs.xdg-desktop-portal-gtk;
+    });
+  gtkPortalSession = pkgs.writeShellScript "snapdragon-gtk-portal-session" ''
+    case "''${XDG_CURRENT_DESKTOP:-}" in
+      *niri*|*HP-OS*|*hp-os*)
+        exec ${portalGtk}/libexec/xdg-desktop-portal-gtk "$@"
+        ;;
+    esac
+    exec /usr/libexec/xdg-desktop-portal-gtk "$@"
+  '';
 in {
   options.programs.hp-os-snapdragon = {
     enable = lib.mkEnableOption "Ubuntu Snapdragon HP-OS and Niri/DMS sessions";
@@ -132,6 +144,17 @@ in {
       default=gnome;gtk
       org.freedesktop.impl.portal.FileChooser=gtk
       org.freedesktop.impl.portal.Secret=gnome-keyring
+    '';
+    xdg.configFile."systemd/user/xdg-desktop-portal-gtk.service.d/network.conf".text = ''
+      [Service]
+      ExecStart=
+      ExecStart=${gtkPortalSession}
+    '';
+    xdg.dataFile."dbus-1/services/org.freedesktop.impl.portal.desktop.gtk.service".text = ''
+      [D-BUS Service]
+      Name=org.freedesktop.impl.portal.desktop.gtk
+      Exec=${gtkPortalSession}
+      SystemdService=xdg-desktop-portal-gtk.service
     '';
   };
 }

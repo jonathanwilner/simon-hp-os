@@ -7,14 +7,17 @@ let
     # COSMIC_SETTINGS_CONFIG_ONLY disables the battery monitor in this session.
     withBatterySounds = false;
   };
-  portalGtk = pkgs.callPackage ../../pkgs/xdg-desktop-portal-gtk-network {
-    portalGtk = pkgs.xdg-desktop-portal-gtk;
-  };
+  portalGtk =
+    pkgs.xdg-desktop-portal-gtk-network or (pkgs.callPackage ../../pkgs/xdg-desktop-portal-gtk-network {
+      portalGtk = pkgs.xdg-desktop-portal-gtk;
+    });
   portalLauncher = pkgs.writeShellScript "goran-gtk-portal-session" ''
-    if [ "''${XDG_CURRENT_DESKTOP:-}" = niri ]; then
-      exec ${portalGtk}/libexec/xdg-desktop-portal-gtk
-    fi
-    exec /usr/libexec/xdg-desktop-portal-gtk
+    case "''${XDG_CURRENT_DESKTOP:-}" in
+      *niri*|*HP-OS*|*hp-os*)
+        exec ${portalGtk}/libexec/xdg-desktop-portal-gtk "$@"
+        ;;
+    esac
+    exec /usr/libexec/xdg-desktop-portal-gtk "$@"
   '';
 in {
   imports = [ ../../fleet/cosmic/home.nix ];
@@ -26,6 +29,12 @@ in {
     [Service]
     ExecStart=
     ExecStart=${portalLauncher}
+  '';
+  xdg.dataFile."dbus-1/services/org.freedesktop.impl.portal.desktop.gtk.service".text = ''
+    [D-BUS Service]
+    Name=org.freedesktop.impl.portal.desktop.gtk
+    Exec=${portalLauncher}
+    SystemdService=xdg-desktop-portal-gtk.service
   '';
   systemd.user.services.cosmic-settings-daemon = {
     Unit = {

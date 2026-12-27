@@ -1,0 +1,54 @@
+diff -uNr gtk-a/gtk/gtkfilechooserwidget.c gtk-b/gtk/gtkfilechooserwidget.c
+--- a/gtk/gtkfilechooserwidget.c	2026-12-26 17:05:04.693641045 -0800
++++ b/gtk/gtkfilechooserwidget.c	2026-12-26 17:05:04.716123712 -0800
+@@ -5679,6 +5679,24 @@
+       g_object_unref (data->original_file);
+     }
+ 
++  if (info &&
++      (g_file_info_get_file_type (info) == G_FILE_TYPE_SHORTCUT ||
++       g_file_info_get_file_type (info) == G_FILE_TYPE_MOUNTABLE))
++    {
++      const char *target_uri = g_file_info_get_attribute_string (info, G_FILE_ATTRIBUTE_STANDARD_TARGET_URI);
++      if (target_uri != NULL)
++        {
++          GFile *target_file = g_file_new_for_uri (target_uri);
++          if (!g_file_equal (target_file, data->file))
++            {
++              change_folder_and_display_error (impl, target_file, data->clear_entry);
++              g_object_unref (target_file);
++              goto out;
++            }
++          g_object_unref (target_file);
++        }
++    }
++
+   if (! _gtk_file_info_consider_as_directory (info))
+     goto out;
+ 
+@@ -5774,7 +5792,7 @@
+ 
+   priv->update_current_folder_cancellable =
+     _gtk_file_system_get_info (priv->file_system, file,
+-                               "standard::type",
++                               "standard::type,standard::target-uri",
+                                update_current_folder_get_info_cb,
+                                data);
+ 
+diff -uNr gtk-a/gtk/gtkfilesystemmodel.c gtk-b/gtk/gtkfilesystemmodel.c
+--- a/gtk/gtkfilesystemmodel.c	2026-12-26 17:05:04.692641558 -0800
++++ b/gtk/gtkfilesystemmodel.c	2026-12-26 17:05:04.714839184 -0800
+@@ -1179,7 +1179,12 @@
+               g_object_unref (info);
+               continue;
+             }
+-          file = g_file_get_child (model->dir, name);
++          if ((g_file_info_get_file_type (info) == G_FILE_TYPE_SHORTCUT ||
++               g_file_info_get_file_type (info) == G_FILE_TYPE_MOUNTABLE) &&
++              g_file_info_get_attribute_string (info, G_FILE_ATTRIBUTE_STANDARD_TARGET_URI) != NULL)
++            file = g_file_new_for_uri (g_file_info_get_attribute_string (info, G_FILE_ATTRIBUTE_STANDARD_TARGET_URI));
++          else
++            file = g_file_get_child (model->dir, name);
+           add_file (model, file, info);
+           g_object_unref (file);
+           g_object_unref (info);
