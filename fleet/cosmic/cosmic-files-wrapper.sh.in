@@ -1,0 +1,68 @@
+#!@runtimeShell@
+gvfs_modules="@gvfsModules@"
+case ":${GIO_EXTRA_MODULES:-}:" in
+  *":$gvfs_modules:"*) ;;
+  "::") export GIO_EXTRA_MODULES="$gvfs_modules" ;;
+  *) export GIO_EXTRA_MODULES="$gvfs_modules:$GIO_EXTRA_MODULES" ;;
+esac
+
+user_bus_has_gvfs() {
+  target_bus="$1"
+  if [ "${COSMIC_FILES_USE_USER_BUS:-}" = "1" ]; then
+    return 0
+  fi
+  if [ -x "@gdbusBin@" ]; then
+    owner_reply="$(DBUS_SESSION_BUS_ADDRESS="$target_bus" "@gdbusBin@" call \
+      --session \
+      --dest org.freedesktop.DBus \
+      --object-path /org/freedesktop/DBus \
+      --method org.freedesktop.DBus.NameHasOwner \
+      org.gtk.vfs.Daemon \
+      --timeout 1 2>/dev/null || true)"
+    case "$owner_reply" in
+      *"true"*) return 0 ;;
+      *"false"*) return 1 ;;
+    esac
+  fi
+  proc_root="${COSMIC_FILES_PROC_ROOT:-/proc}"
+  for comm_file in "$proc_root"/[0-9]*/comm; do
+    [ -r "$comm_file" ] || continue
+    read -r comm < "$comm_file" || continue
+    case "$comm" in
+      gvfsd|gvfsd-fuse)
+        proc_dir="${comm_file%/comm}"
+        [ -r "$proc_dir/environ" ] || continue
+        is_zombie=0
+        if [ -r "$proc_dir/status" ]; then
+          while IFS= read -r status_line; do
+            case "$status_line" in
+              State:*"Z"*) is_zombie=1; break ;;
+            esac
+          done < "$proc_dir/status"
+        fi
+        [ "$is_zombie" -eq 0 ] || continue
+        while IFS= read -r env_line; do
+          case "$env_line" in
+            "DBUS_SESSION_BUS_ADDRESS=$target_bus"|"DBUS_SESSION_BUS_ADDRESS=$target_bus,"*)
+              return 0
+              ;;
+          esac
+        done <<EOF
+$("@trBin@" '\0' '\n' < "$proc_dir/environ" 2>/dev/null || true)
+EOF
+        ;;
+    esac
+  done
+  return 1
+}
+
+if [ "${COSMIC_FILES_KEEP_PRIVATE_DBUS:-}" != "1" ] \
+  && [ -n "${XDG_RUNTIME_DIR:-}" ] \
+  && [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
+  user_bus="unix:path=${XDG_RUNTIME_DIR}/bus"
+  if [ "${DBUS_SESSION_BUS_ADDRESS%%,*}" != "$user_bus" ] && user_bus_has_gvfs "$user_bus"; then
+    export DBUS_SESSION_BUS_ADDRESS="$user_bus"
+  fi
+fi
+
+exec -a "$0" "@cosmicFilesBin@" "$@"

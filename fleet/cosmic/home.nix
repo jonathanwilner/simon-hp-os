@@ -1,4 +1,5 @@
-# COSMIC applications in HP-OS use the desktop's private session bus.
+# COSMIC Files joins the shared systemd user bus when gvfsd is active there
+# (or COSMIC_FILES_USE_USER_BUS=1), and stays on HP-OS's private session bus otherwise.
 { config, lib, pkgs, ... }:
 let
   cosmicFiles = pkgs.callPackage ./files-package.nix { };
