@@ -1,6 +1,8 @@
+diff --git a/src/dbus/mod.rs b/src/dbus/mod.rs
+index 71cac01..4602e72 100644
 --- a/src/dbus/mod.rs
 +++ b/src/dbus/mod.rs
-@@ -51,7 +51,7 @@
+@@ -57,7 +57,7 @@ impl DBusServers {
  
          let mut dbus = Self::default();
  

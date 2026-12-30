@@ -1,6 +1,8 @@
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index 663e4c1..f626f8b 100644
 --- a/src/input/mod.rs
 +++ b/src/input/mod.rs
-@@ -306,6 +306,7 @@
+@@ -376,6 +376,7 @@ impl State {
                  }
                  handle.cancel(self);
              }
@@ -8,7 +10,7 @@
              self.niri.touch_swipe_tracker.reset();
              self.niri.touch_edge_swipe_tracker.reset();
              self.niri.touch_input_suspended = false;
-@@ -4117,6 +4118,50 @@
+@@ -5034,6 +5035,50 @@ impl State {
          self.niri.touch_swipe_tracker.set_debug_log(debug_log);
      }
  
@@ -30,7 +32,7 @@
 +            || self.niri.window_mru_ui.is_open() || !ordinary_touch || pointer.is_grabbed() {
 +            return;
 +        }
-+        let time = get_monotonic_time().as_millis() as u32;
++        let time = InputTime::now();
 +        // Mark the slot pending before cancel: this Smithay version otherwise
 +        // skips cancellation for a stationary, already frame-flushed touch.
 +        // Keep its original focus, even if a window moved during the hold.
@@ -59,13 +61,10 @@
      fn on_touch_down<I: InputBackend>(&mut self, evt: I::TouchDownEvent) {
          let Some(handle) = self.niri.seat.get_touch() else {
              return;
-@@ -4139,6 +4184,21 @@
-             });
-             self.niri.pointer_visibility = PointerVisibility::Disabled;
+@@ -5060,6 +5105,20 @@ impl State {
              return;
-+        }
-+
-+
+         }
+ 
 +        self.niri.touch_long_press_generation = self.niri.touch_long_press_generation.wrapping_add(1);
 +        self.niri.touch_long_press = None;
 +        if self.niri.touch_swipe_tracker.is_idle() && !self.niri.is_locked() {
@@ -78,10 +77,12 @@
 +                    TimeoutAction::Drop
 +                },
 +            ).expect("register long-press timer");
-         }
- 
++        }
++
          self.sync_touch_debug_log();
-@@ -4394,6 +4454,9 @@
+ 
+         // Touch point visualization (pure observer; never consumes events).
+@@ -5310,6 +5369,9 @@ impl State {
              return;
          }
  
@@ -91,7 +92,7 @@
          self.sync_touch_debug_log();
  
          // Touch point visualization: the dot remembers its position, so the
-@@ -4455,7 +4518,7 @@
+@@ -5371,7 +5433,7 @@ impl State {
              self.niri.touch_input_suspended = false;
          }
  
@@ -100,21 +101,21 @@
              if let Some(capture) = self.niri.screenshot_ui.pointer_up(Some(slot)) {
                  if capture {
                      self.confirm_screenshot(true);
-@@ -4502,6 +4565,13 @@
-                 slot, location: pos, time: evt.time_msec(),
-             });
+@@ -5420,6 +5482,13 @@ impl State {
              return;
-+        }
-+
+         }
+ 
 +        if let Some((tracked, origin)) = self.niri.touch_long_press {
 +            let delta = pos - origin;
 +            if tracked != slot || delta.x * delta.x + delta.y * delta.y > 144.0 {
 +                self.niri.touch_long_press = None;
 +            }
-         }
- 
++        }
++
          self.sync_touch_debug_log();
-@@ -4883,6 +4953,7 @@
+ 
+         // Touch point visualization (pure observer; never consumes events).
+@@ -5793,6 +5862,7 @@ impl State {
          }
  
          // Reset the pre-grab tracker so stale state doesn't carry over.
@@ -122,9 +123,11 @@
          self.niri.touch_swipe_tracker.reset();
          self.niri.touch_input_suspended = false;
          self.niri.keyboard_touch_slots.clear();
+diff --git a/src/niri.rs b/src/niri.rs
+index df092a6..73c4958 100644
 --- a/src/niri.rs
 +++ b/src/niri.rs
-@@ -381,6 +381,8 @@
+@@ -455,6 +455,8 @@ pub struct Niri {
      /// the last finger lifts, so apps don't pinch-zoom or drag-select from the
      /// early phase of one of our gestures.
      pub touch_input_suspended: bool,
@@ -133,7 +136,7 @@
      pub keyboard_touch_slots: Vec<smithay::backend::input::TouchSlot>,
      pub overview_scroll_swipe_gesture: ScrollSwipeGesture,
      pub vertical_wheel_tracker: ScrollTracker,
-@@ -2602,6 +2604,8 @@
+@@ -3160,6 +3162,8 @@ impl Niri {
              touch_edge_swipe_tracker: crate::input::touch_edge_swipe::EdgeSwipeTracker::default(),
              pending_touch_action: None,
              touch_input_suspended: false,
@@ -142,11 +145,13 @@
              keyboard_touch_slots: Vec::new(),
              overview_scroll_swipe_gesture: ScrollSwipeGesture::new(),
              vertical_wheel_tracker: ScrollTracker::new(120),
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 3d725bc..3d9ac1a 100644
 --- a/src/tests/mod.rs
 +++ b/src/tests/mod.rs
-@@ -11,3 +11,58 @@
- mod remove_output;
+@@ -15,3 +15,58 @@ mod remove_output;
  mod transactions;
+ mod virtual_pointer;
  mod window_opening;
 +
 +#[cfg(test)]

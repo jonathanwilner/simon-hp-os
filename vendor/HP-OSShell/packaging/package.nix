@@ -109,19 +109,24 @@ let
   };
   # HP-OS owns a private D-Bus session without importing the global user
   # manager environment. Enable Niri's portal service channel in that mode.
+  niriBase =
+    if lib.versionAtLeast pkgs.niri.version "26.12" then
+      pkgs.niri
+    else
+      pkgs.callPackage ./niri-26-12.nix { };
   tabletPatches = pkgs.fetchFromGitHub {
     owner = "GGEZUS"; repo = "niri-tablet";
-    rev = "d4dbaef7072599719835959e995cc0b561cb06a6";
-    hash = "sha256-9/lU9xTk739oZkehUBVOlS3NH4eAyxow3og1LWpGkOU=";
+    rev = "f01d10c841a6136ecfabe2c409c040c9c040de77";
+    hash = "sha256-d04ht9yDyqkyoPlbPkX9X/g1PYu+VK1thpb0LMMQcXE=";
   };
-  niriStock = pkgs.niri.overrideAttrs (old: {
+  niriStock = niriBase.overrideAttrs (old: {
     patches = (old.patches or []) ++ [ ../patches/niri-private-session-service-channel.patch ];
   });
   niri = if !touchGestures then niriStock else niriStock.overrideAttrs (old: {
-    # v26.04.20 is an ordered patch series against upstream v26.04.
+    # Rebased niri-tablet series against upstream v26.12.
     # Reject a silent upstream version change instead of applying loosely.
     prePatch = (old.prePatch or "") + ''
-      test "${old.version}" = "26.04"
+      test "${old.version}" = "26.12"
       for patch in ${tabletPatches}/pkg/*.patch; do
         patch -p1 --fuzz=0 < "$patch"
       done
