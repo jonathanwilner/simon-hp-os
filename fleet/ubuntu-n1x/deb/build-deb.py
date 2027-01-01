@@ -67,9 +67,25 @@ def build_deb(out_path: Path) -> str:
     files = [
         ("usr/bin/hp-os-n1x-updater", (HERE / "hp-os-n1x-updater").read_bytes(), 0o755),
         ("usr/bin/hp-os-n1x-agent", (HERE / "hp-os-n1x-agent").read_bytes(), 0o755),
+        ("usr/bin/hp-os-n1x-autoupdate", (HERE / "hp-os-n1x-autoupdate").read_bytes(), 0o755),
+        (
+            "usr/share/hp-os-n1x/report-telemetry.py",
+            (HERE.parent / "report-telemetry.py").read_bytes(),
+            0o755,
+        ),
         (
             "usr/lib/systemd/user/hp-os-n1x-agent.service",
             (HERE / "hp-os-n1x-agent.service").read_bytes(),
+            0o644,
+        ),
+        (
+            "usr/lib/systemd/user/hp-os-n1x-autoupdate.service",
+            (HERE / "hp-os-n1x-autoupdate.service").read_bytes(),
+            0o644,
+        ),
+        (
+            "usr/lib/systemd/user/hp-os-n1x-autoupdate.timer",
+            (HERE / "hp-os-n1x-autoupdate.timer").read_bytes(),
             0o644,
         ),
         (
@@ -91,6 +107,7 @@ def build_deb(out_path: Path) -> str:
             "./usr/lib/systemd/user",
             "./usr/share",
             "./usr/share/applications",
+            "./usr/share/hp-os-n1x",
         ):
             _add_tar_dir(tf, d)
         for rel, data, mode in files:
@@ -106,7 +123,7 @@ def build_deb(out_path: Path) -> str:
         "Priority: optional\n"
         f"Architecture: {PKG_ARCH}\n"
         "Depends: python3, git, curl, ca-certificates\n"
-        "Recommends: zenity, mokutil, xdg-utils, desktop-file-utils\n"
+        "Recommends: zenity, python3-gi, gir1.2-gtk-3.0, mokutil, xdg-utils, desktop-file-utils, libnotify-bin\n"
         f"Installed-Size: {installed_kib}\n"
         "Maintainer: Jonathan Wilner <jonathan@teamwilner.com>\n"
         "Homepage: https://gmtupdates.hpconsumertests.com/\n"
@@ -122,8 +139,9 @@ def build_deb(out_path: Path) -> str:
         "  update-desktop-database -q /usr/share/applications || true\n"
         "fi\n"
         "if [ -d /etc/systemd/user ]; then\n"
-        "  mkdir -p /etc/systemd/user/default.target.wants\n"
+        "  mkdir -p /etc/systemd/user/default.target.wants /etc/systemd/user/timers.target.wants\n"
         "  ln -sfn /usr/lib/systemd/user/hp-os-n1x-agent.service /etc/systemd/user/default.target.wants/hp-os-n1x-agent.service || true\n"
+        "  ln -sfn /usr/lib/systemd/user/hp-os-n1x-autoupdate.timer /etc/systemd/user/timers.target.wants/hp-os-n1x-autoupdate.timer || true\n"
         "fi\n"
         "for rdir in /run/user/*; do\n"
         "  [ -S \"$rdir/bus\" ] || continue\n"
@@ -134,6 +152,9 @@ def build_deb(out_path: Path) -> str:
         "    systemctl --user daemon-reload >/dev/null 2>&1 || true\n"
         "  runuser -u \"$uname\" -- env XDG_RUNTIME_DIR=\"$rdir\" DBUS_SESSION_BUS_ADDRESS=\"unix:path=$rdir/bus\" \\\n"
         "    systemctl --user restart hp-os-n1x-agent.service >/dev/null 2>&1 || true\n"
+        "  runuser -u \"$uname\" -- env XDG_RUNTIME_DIR=\"$rdir\" DBUS_SESSION_BUS_ADDRESS=\"unix:path=$rdir/bus\" \\\n"
+        "    systemctl --user enable --now hp-os-n1x-autoupdate.timer >/dev/null 2>&1 || true\n"
+        "  runuser -u \"$uname\" -- /usr/bin/python3 /usr/share/hp-os-n1x/report-telemetry.py deb_installed --trigger deb_postinst >/dev/null 2>&1 || true\n"
         "  if command -v xdg-mime >/dev/null 2>&1; then\n"
         "    runuser -u \"$uname\" -- env XDG_RUNTIME_DIR=\"$rdir\" \\\n"
         "      xdg-mime default hp-os-n1x-updater.desktop x-scheme-handler/hpos-updater >/dev/null 2>&1 || true\n"
@@ -145,7 +166,7 @@ def build_deb(out_path: Path) -> str:
     prerm = (
         "#!/bin/sh\n"
         "set -e\n"
-        "rm -f /etc/systemd/user/default.target.wants/hp-os-n1x-agent.service || true\n"
+        "rm -f /etc/systemd/user/default.target.wants/hp-os-n1x-agent.service /etc/systemd/user/timers.target.wants/hp-os-n1x-autoupdate.timer || true\n"
         "exit 0\n"
     ).encode("utf-8")
 

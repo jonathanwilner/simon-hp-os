@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic HP-OS N1X Desktop Auto-Update Timer
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=6h
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

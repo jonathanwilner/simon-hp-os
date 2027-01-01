@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Automatic background check & non-disruptive desktop updater for HP-OS N1X.
+
+Triggered every 6 hours by hp-os-n1x-autoupdate.timer (or --now from the GUI).
+- Reports device heartbeat & version status to gmtupdates.hpconsumertests.com.
+- Respects ~/.config/hp-os-n1x/autoupdate.json:
+    mode = "auto"   (default): build & activate new user Home Manager releases automatically
+    mode = "stage"           : build candidate in background without activating
+    mode = "manual"          : check remote revision & send heartbeat only
+- Skips heavy Nix builds when discharging on battery below 30%.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+REPO_URL = "https://github.com/jonathanwilner/simon-hp-os.git"
+TELEMETRY_ENDPOINT = "https://gmtupdates.hpconsumertests.com/api/telemetry/ingest"
+
+
+def _read_first(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+    except Exception:
+        return ""
+
+
+def _battery_ok() -> bool:
+    ps = Path("/sys/class/power_supply")
+    if not ps.is_dir():
+        return True
+    for bat in ps.glob("BAT*"):
+        status = _read_first(bat / "status").lower()
+        cap_raw = _read_first(bat / "capacity")
+        if status == "discharging" and cap_raw.isdigit() and int(cap_raw) < 30:
+            return False
+    return True
+
+
+def _load_mode() -> str:
+    cfg_home = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    p = cfg_home / "hp-os-n1x/autoupdate.json"
+    try:
+        mode = str(json.loads(p.read_text(encoding="utf-8")).get("mode") or "auto").strip().lower()
+        if mode in {"auto", "stage", "manual"}:
+            return mode
+    except Exception:
+        pass
+    return "auto"
+
+
+def _current_install() -> tuple[str, str, Path | None]:
+    state_home = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+    for sname in ("hp-os-n1x", "simon-desktop-update"):
+        cur = state_home / sname / "current"
+        rev = _read_first(cur / "source-revision")
+        chan = _read_first(cur / "release-channel") or "main"
+        if rev:
+            return rev, chan, cur
+    return "", "main", None
+
+
+def _remote_head(channel: str) -> str:
+    try:
+        res = subprocess.run(
+            ["git", "ls-remote", REPO_URL, f"refs/heads/{channel}"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            sha = res.stdout.split()[0].strip()
+            if len(sha) == 40:
+                return sha
+    except Exception:
+        pass
+    return ""
+
+
+def _report(event_type: str, **kwargs) -> None:
+    candidates = [
+        Path("/usr/share/hp-os-n1x/report-telemetry.py"),
+        Path(__file__).resolve().parent.parent / "report-telemetry.py",
+        Path.home() / "src/simon-hp-os/fleet/ubuntu-n1x/report-telemetry.py",
+    ]
+    script = next((c for c in candidates if c.is_file()), None)
+    if not script:
+        return
+    cmd = [sys.executable, str(script), event_type, "--trigger", "auto_timer", "--endpoint", TELEMETRY_ENDPOINT]
+    for k, v in kwargs.items():
+        flag = "--" + k.replace("_", "-")
+        cmd += [flag, str(v)]
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+
+
+def _notify(title: str, body: str) -> None:
+    ns = shutil.which("notify-send")
+    if ns:
+        subprocess.run([ns, "-a", "HP-OS Updater", title, body], check=False)
+
+
+def _write_last_check(state_dir: Path, info: dict) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "autoupdate-status.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description="HP-OS N1X automatic background updater")
+    ap.add_argument("--check-only", action="store_true")
+    ap.add_argument("--force", action="store_true")
+    args = ap.parse_args(argv)
+
+    if os.geteuid() == 0:
+        return 1
+
+    state_home = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+    state_dir = state_home / "hp-os-n1x"
+    state_dir.mkdir(parents=True, exist_ok=True)
+
+    lock_fd = open(state_dir / "autoupdate.lock", "w", encoding="utf-8")
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+
+    mode = _load_mode()
+    installed_rev, channel, cur_dir = _current_install()
+    remote_rev = _remote_head(channel)
+
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    update_available = bool(installed_rev and remote_rev and installed_rev != remote_rev)
+    _write_last_check(
+        state_dir,
+        {
+            "checkedAtUtc": now_iso,
+            "mode": mode,
+            "channel": channel,
+            "installedRevision": installed_rev,
+            "remoteRevision": remote_rev,
+            "updateAvailable": update_available,
+        },
+    )
+
+    _report("heartbeat", channel=channel, from_revision=installed_rev, to_revision=remote_rev or installed_rev)
+
+    if args.check_only or mode == "manual" or not installed_rev or not update_available:
+        return 0
+
+    if not args.force and not _battery_ok():
+        return 0
+
+    # Locate installed updater entrypoint (hp-os-n1x-update or simon-desktop-update)
+    updater_cmd: list[str] = []
+    user_updater = Path.home() / ".local/bin/hp-os-n1x-update"
+    simon_updater = Path.home() / ".nix-profile/bin/simon-desktop-update"
+    if user_updater.is_file():
+        updater_cmd = ["bash", str(user_updater), "--channel", channel, "--no-attach"]
+        if mode == "stage":
+            updater_cmd.append("--build-only")
+    elif simon_updater.is_file() and Path.home().name == "simon":
+        updater_cmd = [str(simon_updater)]
+        if channel == "main":
+            updater_cmd.append("--development")
+        else:
+            updater_cmd += ["--branch", channel]
+        if mode == "stage":
+            updater_cmd.append("--build-only")
+    else:
+        return 0
+
+    # Note: non-root automatic updates only run when sudo is not required, i.e., build-only
+    # or user-space Home Manager profile rebuild when system integration is already installed.
+    t0 = time.monotonic()
+    _report("update_start", channel=channel, from_revision=installed_rev, to_revision=remote_rev)
+
+    if user_updater.is_file() and mode == "auto" and cur_dir and (cur_dir / "source/fleet/ubuntu-n1x/prepare-profile.py").is_file():
+        # Pure user-level Home Manager update without sudo prompt!
+        run_stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-auto-{os.getpid()}"
+        run_dir = state_dir / run_stamp
+        run_dir.mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ)
+        env["PATH"] = f"/nix/var/nix/profiles/default/bin:{Path.home()}/.nix-profile/bin:" + env.get("PATH", "")
+        rc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                (
+                    'set -euo pipefail; '
+                    'git init -q "$1/source"; '
+                    'git -C "$1/source" remote add origin "$2"; '
+                    'git -C "$1/source" fetch --depth=1 origin "refs/heads/$3"; '
+                    'git -C "$1/source" checkout --detach -q FETCH_HEAD; '
+                    'rev=$(git -C "$1/source" rev-parse HEAD); '
+                    'printf "%s\\n" "$rev" > "$1/source-revision"; '
+                    'printf "%s\\n" "$3" > "$1/release-channel"; '
+                    'dinfo="$1/source/fleet/ubuntu-n1x/driver.json"; '
+                    'det=$(modinfo -k "$(uname -r)" -F version nvidia 2>/dev/null || cat /sys/module/nvidia/version 2>/dev/null || true); '
+                    'read -r nv nh < <(python3 -c \'import json,sys; d=json.load(open(sys.argv[1])); det=sys.argv[2].strip(); s=d.get("supportedDrivers",{}); print(*( (det,s[det]) if det in s else (d["version"],d["aarch64RunSha256"]) ))\' "$dinfo" "$det"); '
+                    'python3 "$1/source/fleet/ubuntu-n1x/prepare-profile.py" "$1" "$(id -un)" "$HOME" "$rev" "$nv" "$nh"; '
+                    'bash "$1/source/fleet/ubuntu-n1x/build-profile.sh" "$1" false; '
+                    'python3 "$1/source/fleet/ubuntu-n1x/prepare-profile.py" --launcher "$1" "$HOME"; '
+                    'ln -sfn "$1" "$4/current"'
+                ),
+                "autoupdate",
+                str(run_dir),
+                REPO_URL,
+                channel,
+                str(state_dir),
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        dur = time.monotonic() - t0
+        if rc.returncode == 0:
+            new_rev = _read_first(state_dir / "current/source-revision") or remote_rev
+            _report("update_success", channel=channel, from_revision=installed_rev, to_revision=new_rev, duration_sec=dur, exit_code=0)
+            _notify("HP-OS Desktop Updated", f"Activated commit {new_rev[:12]} ({channel}).")
+            return 0
+        err_line = (rc.stderr.strip().splitlines() or ["build failed"])[-1]
+        _report("update_fail", channel=channel, from_revision=installed_rev, to_revision=remote_rev, duration_sec=dur, exit_code=rc.returncode, error_summary=err_line)
+        return rc.returncode
+
+    res = subprocess.run(updater_cmd, capture_output=True, text=True, check=False)
+    dur = time.monotonic() - t0
+    if res.returncode == 0:
+        _report("update_success", channel=channel, from_revision=installed_rev, to_revision=remote_rev, duration_sec=dur, exit_code=0)
+        if mode == "stage":
+            _notify("HP-OS Update Ready", f"Staged commit {remote_rev[:12]} ({channel}).")
+    else:
+        err_line = (res.stderr.strip().splitlines() or ["update failed"])[-1]
+        _report("update_fail", channel=channel, from_revision=installed_rev, to_revision=remote_rev, duration_sec=dur, exit_code=res.returncode, error_summary=err_line)
+    return res.returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

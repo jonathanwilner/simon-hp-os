@@ -4,21 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HP-OS N1X Updater</title>
+  <link rel="icon" type="image/png" href="/static/hp-logo.png">
   <link rel="stylesheet" href="/static/harmonyos7-tokens.css">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="hds-canvas">
   <main class="app-shell">
     <header class="topbar hds-glass hds-glass-regular hds-specular-rim">
-      <h1 class="brand-title">HP-OS N1X Updater</h1>
+      <div class="topbar-left">
+        <img src="/static/hp-logo.png" alt="HP" width="28" height="28" class="topbar-logo">
+        <h1 class="brand-title">HP-OS N1X</h1>
+        <div class="view-tabs" role="tablist" aria-label="View">
+          <button id="tab-updater" type="button" role="tab" aria-selected="true" class="nav-tab hds-light-follow hds-specular-rim is-active" data-view="updater">Updater</button>
+          <button id="tab-analytics" type="button" role="tab" aria-selected="false" class="nav-tab hds-light-follow hds-specular-rim" data-view="analytics">Analytics</button>
+        </div>
+      </div>
       <div class="topbar-actions">
+        <button id="btn-refresh-analytics" type="button" class="nav-btn hds-light-follow hds-specular-rim is-hidden">Refresh</button>
+        <a id="btn-export-csv" href="/api/analytics/export.csv" class="nav-btn hds-light-follow hds-specular-rim is-hidden">CSV</a>
         <button id="theme-toggle" type="button" class="nav-btn hds-light-follow hds-specular-rim">Dark</button>
         <a href="https://github.com/jonathanwilner/simon-hp-os" target="_blank" rel="noopener noreferrer" class="nav-btn hds-light-follow hds-specular-rim">GitHub</a>
         <a href="/logout" class="nav-btn hds-light-follow hds-specular-rim">Sign Out</a>
       </div>
     </header>
 
-    <section class="workspace-grid">
+    <section id="view-updater" class="workspace-grid">
       <div class="surface-card hds-specular-rim">
         <h2 class="section-heading">Controls</h2>
 
@@ -81,6 +91,10 @@
             <span id="val-sb" class="kv-val hds-tabular">MOK Preflight</span>
           </div>
           <div class="kv-row">
+            <span class="kv-key">Auto-Update</span>
+            <span id="val-autoupdate" class="kv-val hds-tabular">6h Timer (HP-OS N1X Updater)</span>
+          </div>
+          <div class="kv-row">
             <span class="kv-key">Unified Memory</span>
             <span class="kv-val kv-mono hds-tabular">NVreg_EnableSystemMemoryPools=0</span>
           </div>
@@ -90,16 +104,120 @@
           </div>
           <div class="kv-row">
             <span class="kv-key">Installer (.deb) SHA-256</span>
-            <button id="hash-deb" type="button" class="copy-hash hds-tabular" data-full="bfaab8b5d82c21fea1b74f91fee1b9cf2b2d0afafcb686863fcff7557d501cd0">bfaab8b5d82c…1cd0</button>
+            <button id="hash-deb" type="button" class="copy-hash hds-tabular" data-full="a251d0a94f88c837be0319883274ba1b17b09552a2baad807931ca119433cdc1">a251d0a94f88…cdc1</button>
           </div>
           <div class="kv-row">
             <span class="kv-key">Updater (.zip) SHA-256</span>
-            <button id="hash-zip" type="button" class="copy-hash hds-tabular" data-full="1dfc6c7c833f15f14be1d6ab4c16692b836070565160858fde607bb01721d7ad">1dfc6c7c833f…d7ad</button>
+            <button id="hash-zip" type="button" class="copy-hash hds-tabular" data-full="19177a9fb24a21cdca066f7fa32042674a434c548bd10d740ab2df81366900ec">19177a9fb24a…00ec</button>
           </div>
           <div class="kv-row">
             <span class="kv-key">Modules (.zip) SHA-256</span>
             <button id="hash-mod" type="button" class="copy-hash hds-tabular" data-full="d82c2a4eeb2beae2c57fb3458db96834e1d5cbdc93ef29bf97f20bdf6bb5d28f">d82c2a4eeb2b…d28f</button>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-analytics" class="analytics-stack is-hidden">
+      <div class="kpi-grid">
+        <div class="surface-card kpi-card hds-specular-rim">
+          <span class="kpi-label">Devices</span>
+          <span id="kpi-devices" class="kpi-value hds-tabular">0</span>
+        </div>
+        <div class="surface-card kpi-card hds-specular-rim">
+          <span class="kpi-label">NVIDIA 620.85.02</span>
+          <span id="kpi-nvidia" class="kpi-value hds-tabular">0 / 0</span>
+        </div>
+        <div class="surface-card kpi-card hds-specular-rim">
+          <span class="kpi-label">Auto-Update (6h)</span>
+          <span id="kpi-autoupdate" class="kpi-value hds-tabular">0</span>
+        </div>
+        <div class="surface-card kpi-card hds-specular-rim">
+          <span class="kpi-label">Updates / .deb</span>
+          <span id="kpi-updates" class="kpi-value kpi-value-sm hds-tabular">0 / 0 · 0</span>
+        </div>
+      </div>
+
+      <div class="surface-card hds-specular-rim">
+        <div class="card-header-row">
+          <h2 class="section-heading">Devices</h2>
+          <span id="analytics-updated" class="meta-ts kv-mono hds-tabular"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table hds-tabular">
+            <thead>
+              <tr>
+                <th>Host / ID</th>
+                <th>Model</th>
+                <th>Commit</th>
+                <th>NVIDIA · Kernel</th>
+                <th>Auto</th>
+                <th>IP Address</th>
+                <th>Location · ISP</th>
+                <th>Last Seen (UTC)</th>
+              </tr>
+            </thead>
+            <tbody id="devices-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="device-inspector" class="surface-card hds-specular-rim is-hidden">
+        <div class="card-header-row">
+          <h2 id="inspector-title" class="section-heading">Device Detail</h2>
+          <button id="inspector-close" type="button" class="nav-btn hds-light-follow hds-specular-rim">Close</button>
+        </div>
+        <div id="inspector-kv" class="inspector-kv-grid"></div>
+        <div class="table-wrap">
+          <table class="data-table hds-tabular">
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Event</th>
+                <th>Trigger</th>
+                <th>Revision</th>
+                <th>Duration</th>
+                <th>IP Address</th>
+                <th>Location · Colo</th>
+                <th>Exit</th>
+              </tr>
+            </thead>
+            <tbody id="inspector-history-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="surface-card hds-specular-rim">
+        <div class="card-header-row">
+          <h2 class="section-heading">Events &amp; Downloads</h2>
+          <div class="filter-bar">
+            <input id="event-filter-text" class="filter-input" type="search" placeholder="Host, IP, city, email…">
+            <select id="event-filter-type" class="filter-select">
+              <option value="">All</option>
+              <option value="updates">Updates</option>
+              <option value="heartbeat">Heartbeats</option>
+              <option value="deb">Downloads &amp; .deb</option>
+              <option value="auth">Sign-Ins &amp; Views</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table hds-tabular">
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Event</th>
+                <th>Device / Account</th>
+                <th>Trigger</th>
+                <th>Commit</th>
+                <th>Duration</th>
+                <th>IP Address</th>
+                <th>Location · Colo</th>
+                <th>Exit</th>
+              </tr>
+            </thead>
+            <tbody id="events-tbody"></tbody>
+          </table>
         </div>
       </div>
     </section>

@@ -86,6 +86,7 @@ def collect_status() -> dict:
         pass
 
     state_home = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+    cfg_home = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
     rev = ""
     chan = ""
     for state_name in ("hp-os-n1x", "simon-desktop-update"):
@@ -95,8 +96,23 @@ def collect_status() -> dict:
         if not chan:
             chan = _read_first_line(cur / "release-channel")
 
+    dev_id = _read_first_line(state_home / "hp-os-n1x/device-id")
+    auto_mode = "auto"
+    try:
+        auto_mode = str(json.loads((cfg_home / "hp-os-n1x/autoupdate.json").read_text(encoding="utf-8")).get("mode") or "auto")
+    except Exception:
+        pass
+    last_check = ""
+    try:
+        last_check = str(json.loads((state_home / "hp-os-n1x/autoupdate-status.json").read_text(encoding="utf-8")).get("checkedAtUtc") or "")
+    except Exception:
+        pass
+
     return {
         "agentVersion": "2027.01.01",
+        "deviceId": dev_id,
+        "autoupdateMode": auto_mode,
+        "lastAutoCheckUtc": last_check,
         "arch": platform.machine(),
         "distro": distro,
         "model": model,

@@ -70,6 +70,30 @@ def launcher(run, home):
         "Icon=system-software-update\n"
         "Categories=System;Settings;\n"
     )
+    autoupd = pathlib.Path(run) / "source/fleet/ubuntu-n1x/deb/hp-os-n1x-autoupdate"
+    if autoupd.is_file() and not pathlib.Path("/usr/lib/systemd/user/hp-os-n1x-autoupdate.timer").is_file():
+        unit_dir = home / ".config/systemd/user"
+        unit_dir.mkdir(parents=True, exist_ok=True)
+        (unit_dir / "hp-os-n1x-autoupdate.service").write_text(
+            "[Unit]\n"
+            "Description=HP-OS N1X Automatic Background Update Check\n"
+            "After=network-online.target\n\n"
+            "[Service]\n"
+            "Type=oneshot\n"
+            f"ExecStart=/usr/bin/python3 {shlex.quote(str(autoupd))}\n"
+            "Nice=10\n"
+        )
+        (unit_dir / "hp-os-n1x-autoupdate.timer").write_text(
+            "[Unit]\n"
+            "Description=Periodic HP-OS N1X Desktop Auto-Update Timer\n\n"
+            "[Timer]\n"
+            "OnBootSec=10min\n"
+            "OnUnitActiveSec=6h\n"
+            "RandomizedDelaySec=20min\n"
+            "Persistent=true\n\n"
+            "[Install]\n"
+            "WantedBy=timers.target\n"
+        )
 
 
 if __name__ == "__main__":

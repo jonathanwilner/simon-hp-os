@@ -147,6 +147,15 @@ if [[ -n $channel ]]; then
   printf '%s\n' "$channel" > "$run/release-channel"
 fi
 
+prev_rev=""
+if [[ -r $state/current/source-revision ]]; then
+  prev_rev="$(tr -d '[:space:]' < "$state/current/source-revision")"
+fi
+boot_t0="$(date +%s)"
+python3 "$run/source/fleet/ubuntu-n1x/report-telemetry.py" install_start \
+  --trigger bootstrap --channel "${channel:-pinned}" \
+  --from-revision "$prev_rev" --to-revision "$revision" >/dev/null 2>&1 || true
+
 if [[ $upgrade_nvidia == true && $build_only == false ]]; then
   sudo bash "$run/source/fleet/ubuntu-n1x/update-nvidia-driver.sh"
 fi
@@ -194,7 +203,16 @@ while ! sudo test -f "$root_tracking/install-hp-os-n1x-system.status"; do sleep 
 
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
 python3 "$run/source/fleet/ubuntu-n1x/prepare-profile.py" --launcher "$run" "$HOME"
+if command -v systemctl >/dev/null 2>&1 && [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus" ]]; then
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
+  systemctl --user enable --now hp-os-n1x-autoupdate.timer >/dev/null 2>&1 || true
+fi
 ln -sfn "$run" "$state/current"
+boot_dur=$(( $(date +%s) - boot_t0 ))
+python3 "$run/source/fleet/ubuntu-n1x/report-telemetry.py" update_success \
+  --trigger bootstrap --channel "${channel:-pinned}" \
+  --from-revision "$prev_rev" --to-revision "$revision" \
+  --duration-sec "$boot_dur" --exit-code 0 >/dev/null 2>&1 || true
 echo "HP-OS N1X installed ($revision, NVIDIA $nv_ver)."
 echo "Save your work, reboot if NVIDIA modules were upgraded, and select 'HP-OS (N1X)' at login."
 echo "Run hp-os-n1x-update (or 'Update HP-OS Desktop') for future updates."

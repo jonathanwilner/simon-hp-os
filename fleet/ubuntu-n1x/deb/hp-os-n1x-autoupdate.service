@@ -1,0 +1,9 @@
+[Unit]
+Description=HP-OS N1X Automatic Background Update Check
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/bin/hp-os-n1x-autoupdate
+Nice=10
+IOSchedulingClass=idle
