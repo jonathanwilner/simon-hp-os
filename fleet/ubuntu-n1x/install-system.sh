@@ -16,7 +16,7 @@ backup=/var/lib/hp-os-n1x/integration-$(date -u +%Y%m%dT%H%M%SZ)-$$
 install -d -m0700 "$backup"
 for path in /etc/apparmor.d/chrome-nix /etc/pam.d/dankshell /etc/tmpfiles.d/n1x-nix-pam.conf \
             /usr/local/bin/hp-os-n1x-login /usr/share/wayland-sessions/hp-os-n1x.desktop \
-            /etc/modprobe.d/n1x-nvidia-unified-memory.conf; do
+            /etc/modprobe.d/n1x-nvidia-unified-memory.conf /usr/lib/modprobe.d/n1x-nvidia-unified-memory.conf; do
   [[ ! -e $path && ! -L $path ]] || cp -a --parents "$path" "$backup/"
 done
 
@@ -49,12 +49,15 @@ fi
 printf 'd /run/wrappers 0755 root root -\nd /run/wrappers/bin 0755 root root -\nL /run/wrappers/bin/unix_chkpwd - - - - /usr/sbin/unix_chkpwd\n' > /etc/tmpfiles.d/n1x-nix-pam.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/n1x-nix-pam.conf
 
-cat > /etc/modprobe.d/n1x-nvidia-unified-memory.conf <<'EOF'
+install -d -m 0755 /etc/modprobe.d /usr/lib/modprobe.d
+for mp_conf in /etc/modprobe.d/n1x-nvidia-unified-memory.conf /usr/lib/modprobe.d/n1x-nvidia-unified-memory.conf; do
+  cat > "$mp_conf" <<'EOF'
 # Return freed CUDA / unified LPDDR5X GPU pages immediately to Linux instead of
 # trapping tens of GiB in NVIDIA driver system memory pools (Omarchy 4.6 GB10/N1X).
 options nvidia NVreg_EnableSystemMemoryPools=0
 EOF
-chmod 0644 /etc/modprobe.d/n1x-nvidia-unified-memory.conf
+  chmod 0644 "$mp_conf"
+done
 
 bash "$source_dir/../hp-os-auth/install-ubuntu-system.sh" "$user"
 "$user_home/.nix-profile/bin/non-nixos-gpu-setup"

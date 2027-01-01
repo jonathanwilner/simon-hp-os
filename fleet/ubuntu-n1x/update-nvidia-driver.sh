@@ -482,12 +482,15 @@ depmod -a "$target_kernel"
 [[ "$(modinfo -k "$target_kernel" -F version nvidia)" == "$TARGET_VERSION" ]] || fail "depmod did not resolve nvidia $TARGET_VERSION for $target_kernel"
 
 echo "=== 4. Configure Omarchy GB10/N1X unified-memory pool return & APT drift lock ==="
-cat > /etc/modprobe.d/n1x-nvidia-unified-memory.conf <<'EOF'
+install -d -m 0755 /etc/modprobe.d /usr/lib/modprobe.d
+for mp_conf in /etc/modprobe.d/n1x-nvidia-unified-memory.conf /usr/lib/modprobe.d/n1x-nvidia-unified-memory.conf; do
+  cat > "$mp_conf" <<'EOF'
 # Return freed CUDA / unified LPDDR5X GPU pages immediately to Linux instead of
 # trapping tens of GiB in NVIDIA driver system memory pools (Omarchy 4.6 GB10/N1X).
 options nvidia NVreg_EnableSystemMemoryPools=0
 EOF
-chmod 0644 /etc/modprobe.d/n1x-nvidia-unified-memory.conf
+  chmod 0644 "$mp_conf"
+done
 
 cat > /etc/apt/preferences.d/n1x-nvidia <<EOF
 Package: libnvidia-* nvidia-* xserver-xorg-video-nvidia* libxnvctrl*
