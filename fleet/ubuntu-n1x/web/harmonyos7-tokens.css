@@ -1,0 +1,213 @@
+/* HarmonyOS 7 (API 26 / OpenHarmony 7.0) — Immersive Light Sense (沉浸光感) Web Tokens */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --hds-font-sans: "HarmonyOS Sans", "HarmonyOS Sans SC", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --hds-font-mono: "Fira Mono", "JetBrains Mono", "Noto Sans Mono", monospace;
+
+  /* Semantic Surfaces & Brand */
+  --hds-brand: #0A59F7;
+  --hds-brand-fill: #0A59F7;
+  --hds-brand-hover: #007DFF;
+  --hds-on-brand: #FFFFFF;
+  --hds-accent-soft: rgba(10, 89, 247, 0.14);
+  --hds-accent-wash: rgba(10, 89, 247, 0.065);
+
+  --hds-bg-canvas: #F1F3F5;
+  --hds-bg-surface: #FFFFFF;
+  --hds-bg-elevated: #E8EDF3;
+
+  /* Optical Glass Tiers (ImmersiveStyle) */
+  --hds-glass-ultra-thin: rgba(255, 255, 255, 0.48);
+  --hds-glass-thin: rgba(255, 255, 255, 0.65);
+  --hds-glass-regular: rgba(255, 255, 255, 0.78);
+  --hds-glass-thick: rgba(248, 250, 252, 0.88);
+  --hds-glass-ultra-thick: rgba(255, 255, 255, 0.94);
+
+  /* Specular Rim, Sheen & Pointer Light (边缘高光与光随指动) */
+  --hds-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0) 52%, rgba(10, 89, 247, 0.03) 100%);
+  --hds-rim-gradient: linear-gradient(135deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.28) 48%, rgba(10, 89, 247, 0.14) 100%);
+  --hds-rim-active: linear-gradient(135deg, rgba(10, 89, 247, 0.88) 0%, rgba(0, 125, 255, 0.42) 55%, rgba(10, 89, 247, 0.65) 100%);
+  --hds-pointer-glow: rgba(10, 89, 247, 0.065);
+  --hds-shadow-elevated: 0 4px 16px rgba(15, 23, 42, 0.06);
+  --hds-shadow-glow: 0 4px 18px rgba(10, 89, 247, 0.18);
+
+  /* Typography & Status */
+  --hds-text-primary: #182431;
+  --hds-text-secondary: #606976;
+  --hds-text-tertiary: rgba(24, 36, 49, 0.42);
+  --hds-divider: rgba(0, 0, 0, 0.09);
+
+  --hds-success: #087A45;
+  --hds-warning: #FA7500;
+  --hds-danger: #FA2A2D;
+
+  /* Concentric Radii & Physics */
+  --hds-radius-sheet: 24px;
+  --hds-radius-capsule: 26px;
+  --hds-radius-card: 18px;
+  --hds-radius-row: 14px;
+  --hds-radius-chip: 10px;
+  --hds-spring-fast: 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  --hds-spring-panel: 340ms cubic-bezier(0.20, 0.90, 0.25, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --hds-brand: #5291FF;
+    --hds-brand-fill: #317AF7;
+    --hds-brand-hover: #6EB7FF;
+    --hds-on-brand: #FFFFFF;
+    --hds-accent-soft: rgba(82, 145, 255, 0.20);
+    --hds-accent-wash: rgba(82, 145, 255, 0.085);
+
+    --hds-bg-canvas: #18181A;
+    --hds-bg-surface: #202224;
+    --hds-bg-elevated: #303336;
+
+    --hds-glass-ultra-thin: rgba(24, 24, 26, 0.44);
+    --hds-glass-thin: rgba(32, 34, 36, 0.62);
+    --hds-glass-regular: rgba(32, 34, 36, 0.75);
+    --hds-glass-thick: rgba(40, 43, 47, 0.84);
+    --hds-glass-ultra-thick: rgba(48, 51, 54, 0.92);
+
+    --hds-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0) 52%, rgba(82, 145, 255, 0.05) 100%);
+    --hds-rim-gradient: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.07) 50%, rgba(82, 145, 255, 0.12) 100%);
+    --hds-rim-active: linear-gradient(135deg, rgba(82, 145, 255, 0.88) 0%, rgba(49, 122, 247, 0.45) 55%, rgba(82, 145, 255, 0.68) 100%);
+    --hds-pointer-glow: rgba(255, 255, 255, 0.065);
+    --hds-shadow-elevated: 0 6px 20px rgba(0, 0, 0, 0.34);
+    --hds-shadow-glow: 0 4px 20px rgba(82, 145, 255, 0.28);
+
+    --hds-text-primary: #E5E5E5;
+    --hds-text-secondary: #AFB8C6;
+    --hds-text-tertiary: rgba(255, 255, 255, 0.42);
+    --hds-divider: rgba(255, 255, 255, 0.11);
+
+    --hds-success: #58C979;
+    --hds-warning: #BA5500;
+    --hds-danger: #E64548;
+  }
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --hds-brand: #5291FF;
+  --hds-brand-fill: #317AF7;
+  --hds-brand-hover: #6EB7FF;
+  --hds-on-brand: #FFFFFF;
+  --hds-accent-soft: rgba(82, 145, 255, 0.20);
+  --hds-accent-wash: rgba(82, 145, 255, 0.085);
+  --hds-bg-canvas: #18181A;
+  --hds-bg-surface: #202224;
+  --hds-bg-elevated: #303336;
+  --hds-glass-ultra-thin: rgba(24, 24, 26, 0.44);
+  --hds-glass-thin: rgba(32, 34, 36, 0.62);
+  --hds-glass-regular: rgba(32, 34, 36, 0.75);
+  --hds-glass-thick: rgba(40, 43, 47, 0.84);
+  --hds-glass-ultra-thick: rgba(48, 51, 54, 0.92);
+  --hds-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0) 52%, rgba(82, 145, 255, 0.05) 100%);
+  --hds-rim-gradient: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.07) 50%, rgba(82, 145, 255, 0.12) 100%);
+  --hds-rim-active: linear-gradient(135deg, rgba(82, 145, 255, 0.88) 0%, rgba(49, 122, 247, 0.45) 55%, rgba(82, 145, 255, 0.68) 100%);
+  --hds-pointer-glow: rgba(255, 255, 255, 0.065);
+  --hds-shadow-elevated: 0 6px 20px rgba(0, 0, 0, 0.34);
+  --hds-shadow-glow: 0 4px 20px rgba(82, 145, 255, 0.28);
+  --hds-text-primary: #E5E5E5;
+  --hds-text-secondary: #AFB8C6;
+  --hds-text-tertiary: rgba(255, 255, 255, 0.42);
+  --hds-divider: rgba(255, 255, 255, 0.11);
+  --hds-success: #58C979;
+  --hds-warning: #BA5500;
+  --hds-danger: #E64548;
+}
+
+/* Ambient Stage Canvas */
+.hds-canvas {
+  font-family: var(--hds-font-sans);
+  color: var(--hds-text-primary);
+  background-color: var(--hds-bg-canvas);
+  background-image: radial-gradient(120% 70% at 50% -8%, var(--hds-accent-wash) 0%, transparent 65%);
+}
+
+/* Scoped Optical Glass Surfaces */
+.hds-glass {
+  position: relative;
+  background-image: var(--hds-sheen);
+  box-shadow: var(--hds-shadow-elevated);
+  transition: transform var(--hds-spring-fast), box-shadow var(--hds-spring-fast), background-color var(--hds-spring-fast);
+}
+.hds-glass-thin {
+  background-color: var(--hds-glass-thin);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+}
+.hds-glass-regular {
+  background-color: var(--hds-glass-regular);
+  backdrop-filter: blur(32px) saturate(125%);
+  -webkit-backdrop-filter: blur(32px) saturate(125%);
+}
+.hds-glass-thick {
+  background-color: var(--hds-glass-thick);
+  backdrop-filter: blur(48px) saturate(115%);
+  -webkit-backdrop-filter: blur(48px) saturate(115%);
+}
+
+/* Directional Specular Rim (边缘高光) */
+.hds-specular-rim {
+  position: relative;
+}
+.hds-specular-rim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--hds-rim-gradient);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.hds-specular-rim:focus-within,
+.hds-specular-rim.is-active {
+  box-shadow: var(--hds-shadow-glow);
+}
+.hds-specular-rim:focus-within::before,
+.hds-specular-rim.is-active::before {
+  padding: 1.5px;
+  background: var(--hds-rim-active);
+}
+
+/* Pointer-Following Hover Illumination (光随指动) */
+.hds-light-follow {
+  position: relative;
+  overflow: hidden;
+}
+.hds-light-follow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    110px circle at var(--hds-mx, 50%) var(--hds-my, 50%),
+    var(--hds-pointer-glow) 0%,
+    transparent 100%
+  );
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+  pointer-events: none;
+}
+.hds-light-follow:hover::after {
+  opacity: 1;
+}
+
+.hds-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hds-glass,
+  .hds-light-follow::after {
+    transition: none !important;
+  }
+}

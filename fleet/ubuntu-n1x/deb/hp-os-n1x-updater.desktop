@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=HP-OS N1X Updater
+Comment=Update HP-OS desktop and NVIDIA 620.85.02 on Ubuntu 26.04 ARM64 N1X
+Exec=/usr/bin/hp-os-n1x-updater %u
+Icon=system-software-update
+Terminal=false
+Categories=System;Settings;PackageManager;
+MimeType=x-scheme-handler/hpos-updater;
+StartupNotify=true

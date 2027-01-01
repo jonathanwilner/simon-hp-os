@@ -2,6 +2,7 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -33,11 +34,32 @@ def version4(gpu=False):
 class ClientBuild(unittest.TestCase):
     def test_nvidia_rejected_before_build_on_other_clients(self):
         with patch.object(client_build.socket, 'gethostname', return_value='simon'), \
+             patch.object(client_build, 'is_local_arm64_nvidia_host', return_value=False), \
              patch.object(client_build.subprocess, 'check_output', side_effect=[DRV, json.dumps(graph(True))]), \
              patch.object(client_build.subprocess, 'run') as build:
             with self.assertRaisesRegex(ValueError, 'Goran-only'):
                 client_build.build('.#homeConfigurations.simon.activationPackage', '/tmp/result')
             build.assert_not_called()
+
+    def test_local_arm64_nvidia_n1x_host_allowed_regardless_of_hostname(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pci = Path(tmp)
+            dev = pci / '000f:01:00.0'
+            dev.mkdir()
+            (dev / 'vendor').write_text('0x10de\n')
+            self.assertTrue(client_build.is_local_arm64_nvidia_host(machine='aarch64', pci_root=pci))
+            self.assertFalse(client_build.is_local_arm64_nvidia_host(machine='x86_64', pci_root=pci))
+            self.assertTrue(client_build.authorize(graph(True), DRV, 'ubuntu-omnibook', local_arm64_nvidia=True))
+
+    def test_arm64_non_nvidia_pci_host_rejected_for_nvidia_closure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pci = Path(tmp)
+            dev = pci / '0000:01:00.0'
+            dev.mkdir()
+            (dev / 'vendor').write_text('0x17cb\n')
+            self.assertFalse(client_build.is_local_arm64_nvidia_host(machine='aarch64', pci_root=pci))
+            with self.assertRaisesRegex(ValueError, 'Goran-only'):
+                client_build.authorize(graph(True), DRV, 'snapdragon-laptop', local_arm64_nvidia=False)
 
     def test_nvidia_allowed_only_on_goran_and_cannot_delegate(self):
         with patch.object(client_build.socket, 'gethostname', return_value='goran.local'), \
@@ -65,6 +87,7 @@ class ClientBuild(unittest.TestCase):
     def test_v4_generic_build_and_nvidia_rejection(self):
         for gpu in [False, True]:
             with patch.object(client_build.socket, 'gethostname', return_value='slazenger'), \
+                 patch.object(client_build, 'is_local_arm64_nvidia_host', return_value=False), \
                  patch.object(client_build.subprocess, 'check_output', side_effect=[DRV, json.dumps(version4(gpu))]), \
                  patch.object(client_build.subprocess, 'run') as build:
                 if gpu:

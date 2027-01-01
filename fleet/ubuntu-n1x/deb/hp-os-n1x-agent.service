@@ -1,0 +1,13 @@
+[Unit]
+Description=HP-OS N1X Read-Only Localhost Hardware Status Agent
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/bin/hp-os-n1x-agent
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

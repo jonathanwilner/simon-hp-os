@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HP-OS N1X Updater</title>
+  <link rel="stylesheet" href="./harmonyos7-tokens.css">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body class="hds-canvas">
+  <main class="app-shell">
+    <header class="topbar hds-glass hds-glass-regular hds-specular-rim">
+      <h1 class="brand-title">HP-OS N1X Updater</h1>
+      <div class="topbar-actions">
+        <button id="theme-toggle" type="button" class="nav-btn hds-light-follow hds-specular-rim">Dark</button>
+        <a href="https://github.com/jonathanwilner/simon-hp-os" target="_blank" rel="noopener noreferrer" class="nav-btn hds-light-follow hds-specular-rim">GitHub</a>
+      </div>
+    </header>
+
+    <section class="workspace-grid">
+      <div class="surface-card hds-specular-rim">
+        <h2 class="section-heading">Controls</h2>
+
+        <div class="segmented-row" role="group" aria-label="Channel">
+          <button type="button" class="seg-btn hds-light-follow hds-specular-rim is-active" data-channel="main">main</button>
+          <button type="button" class="seg-btn hds-light-follow hds-specular-rim" data-channel="fleet-stable">fleet-stable</button>
+        </div>
+
+        <div class="controls-list">
+          <label class="control-row hds-light-follow hds-specular-rim" for="opt-nvidia">
+            <span class="control-label hds-tabular">NVIDIA 620.85.02 + Omarchy N1X</span>
+            <input id="opt-nvidia" class="switch-input" type="checkbox" checked>
+          </label>
+
+          <label class="control-row hds-light-follow hds-specular-rim" for="opt-dryrun">
+            <span class="control-label">Dry-Run Build</span>
+            <input id="opt-dryrun" class="switch-input" type="checkbox">
+          </label>
+        </div>
+
+        <div class="primary-actions">
+          <a id="btn-primary" href="./hp-os-n1x-updater_2027.01.01-1_arm64.deb" download="hp-os-n1x-updater_2027.01.01-1_arm64.deb" class="btn-primary hds-light-follow hds-specular-rim">Download Installer (.deb)</a>
+          <div class="secondary-grid">
+            <a id="btn-secondary-launch" href="hpos-updater://launch?channel=main&amp;nvidia=1&amp;dry_run=0" class="btn-secondary hds-light-follow hds-specular-rim">Launch Updater</a>
+            <a id="btn-zip" href="https://files.thewilners.com/s/hp-os" class="btn-secondary hds-light-follow hds-specular-rim">Updater (.zip)</a>
+            <a id="btn-modules" href="https://files.thewilners.com/s/hp-os-n1x-nvidia-620" class="btn-secondary hds-light-follow hds-specular-rim">Modules (.zip)</a>
+          </div>
+        </div>
+
+        <div class="verify-box">
+          <label class="btn-secondary hds-light-follow hds-specular-rim" for="file-verify">
+            Verify File SHA-256
+            <input id="file-verify" class="file-input-hidden" type="file">
+          </label>
+          <div id="verify-output" class="verify-output hds-tabular"></div>
+        </div>
+      </div>
+
+      <div class="surface-card hds-specular-rim">
+        <h2 class="section-heading">Telemetry</h2>
+        <div class="kv-table">
+          <div class="kv-row">
+            <span class="kv-key">Host</span>
+            <span id="val-host" class="kv-val">HP OmniBook Ultra 16 (8E6A)</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">OS</span>
+            <span id="val-os" class="kv-val hds-tabular">Ubuntu 26.04 aarch64</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Kernel</span>
+            <span id="val-kernel" class="kv-val kv-mono hds-tabular">7.0.14-2020-n1x-hibernate</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">NVIDIA Driver</span>
+            <span id="val-nvidia" class="kv-val kv-mono hds-tabular">620.85.02</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Secure Boot</span>
+            <span id="val-sb" class="kv-val hds-tabular">MOK Preflight</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Unified Memory</span>
+            <span class="kv-val kv-mono hds-tabular">NVreg_EnableSystemMemoryPools=0</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Installed Commit</span>
+            <span id="val-rev" class="kv-val kv-mono hds-tabular">—</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Installer (.deb) SHA-256</span>
+            <button id="hash-deb" type="button" class="copy-hash hds-tabular" data-full="4049c11cd9d45cd26f4625e00a340411b9ab89b76eb9e3247d238a9c90f89e60">4049c11cd9d4…9e60</button>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Updater (.zip) SHA-256</span>
+            <button id="hash-zip" type="button" class="copy-hash hds-tabular" data-full="bf459c1755cc5257e45419ffa836c92b7bfd390f2fc33abadf26a6807f1c86e1">bf459c1755cc…86e1</button>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">Modules (.zip) SHA-256</span>
+            <button id="hash-mod" type="button" class="copy-hash hds-tabular" data-full="d82c2a4eeb2beae2c57fb3458db96834e1d5cbdc93ef29bf97f20bdf6bb5d28f">d82c2a4eeb2b…d28f</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./harmonyos7-light-sense.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

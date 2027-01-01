@@ -5,9 +5,24 @@ set -euo pipefail
 
 fail() { echo "hp-os-n1x-setup: $*" >&2; exit 1; }
 
+NIX_INSTALLER_URL="https://releases.nixos.org/nix/nix-2.36.1/install"
+NIX_INSTALLER_SHA256="70747cfedea7aa9306e0aed7344736d95602c7c85578a2d4b5f23e9a3f1bcd36"
+
+has_nvidia_pci() {
+  local v
+  for v in /sys/bus/pci/devices/*/vendor; do
+    [[ -r "$v" ]] || continue
+    if [[ "$(tr '[:upper:]' '[:lower:]' < "$v" | tr -d '[:space:]')" == "0x10de" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 revision=""
 channel=""
 build_only=false
+allow_non_nvidia_build=false
 upgrade_nvidia=false
 attach=false
 
@@ -20,23 +35,27 @@ while (($#)); do
     --development) channel=main; shift ;;
     --upgrade-nvidia) upgrade_nvidia=true; shift ;;
     --build-only) build_only=true; shift ;;
+    --allow-non-nvidia-build) allow_non_nvidia_build=true; shift ;;
     --attach) attach=true; shift ;;
     --no-attach) attach=false; shift ;;
     -h|--help)
       cat <<'EOF'
-Usage: bootstrap.sh [--channel main|fleet-stable | --source-revision COMMIT]
+Usage: bootstrap.sh [--channel fleet-stable|main | --source-revision COMMIT]
                     [--upgrade-nvidia] [--build-only] [--attach]
 
 Install or update HP-OS in the current Ubuntu 26.04 ARM64 NVIDIA N1X account.
 --upgrade-nvidia upgrades Ubuntu userspace + patched open kernel modules to
 NVIDIA 620.85.02 with Omarchy N1X suspend/OLED/USB4 patches, unified-memory
-pool return (NVreg_EnableSystemMemoryPools=0), and APT drift locking.
+pool return (NVreg_EnableSystemMemoryPools=0), Secure Boot preflight, and APT
+drift locking.
 EOF
       exit 0 ;;
     *) fail "Unknown option: $1" ;;
   esac
 done
 
+[[ $allow_non_nvidia_build == false || $build_only == true ]] \
+  || fail '--allow-non-nvidia-build is only permitted with --build-only.'
 [[ ${EUID:-$(id -u)} -ne 0 ]] || fail 'Run as the installed desktop user, without sudo.'
 [[ $(uname -m) == aarch64 ]] || fail 'This desktop requires Ubuntu ARM64.'
 # shellcheck disable=SC1091
@@ -44,22 +63,35 @@ source /etc/os-release
 [[ "${ID:-}" == ubuntu && "${VERSION_ID:-}" == 26.04 ]] || fail 'This bootstrap requires Ubuntu 26.04.'
 [[ ! -d /run/casper && ! -d /rofs ]] || fail 'Boot the installed Ubuntu system before setting up HP-OS.'
 
+if ! has_nvidia_pci; then
+  if [[ $build_only == true && $allow_non_nvidia_build == true ]]; then
+    echo "NOTE: No NVIDIA PCI device (0x10de) detected; continuing due to --build-only --allow-non-nvidia-build." >&2
+  else
+    fail 'No NVIDIA PCI GPU (vendor 0x10de) detected on this ARM64 host. This updater is strictly for NVIDIA N1X / GB10 laptops.'
+  fi
+fi
+
 user=$(id -un)
 [[ $user =~ ^[a-z_][a-z0-9_-]*$ && $HOME == "$(getent passwd "$user" | cut -d: -f6)" ]] \
   || fail 'Use the actual desktop login and home directory.'
 [[ -z $revision || -z $channel ]] || fail 'Select a revision or channel, not both.'
 [[ -z $revision || $revision =~ ^[a-f0-9]{40}$ ]] || fail 'Source revision must be a full 40-char Git commit.'
+[[ -z $channel || $channel =~ ^[A-Za-z0-9._/-]+$ ]] || fail 'Invalid channel name.'
 
 state=${XDG_STATE_HOME:-$HOME/.local/state}/hp-os-n1x
 mkdir -p "$state"
 exec 9>"$state/setup.lock"
 flock -n 9 || fail 'Another HP-OS N1X setup or update is already running.'
 
+auto_channel_fallback=false
 if [[ -z $revision && -z $channel ]]; then
-  if [[ -r $state/current/source-revision ]]; then
-    revision=$(cat "$state/current/source-revision")
+  if [[ -r $state/current/release-channel ]]; then
+    channel=$(tr -d '[:space:]' < "$state/current/release-channel")
+  elif [[ -r $state/current/source-revision ]]; then
+    revision=$(tr -d '[:space:]' < "$state/current/source-revision")
   else
-    channel=main
+    channel=fleet-stable
+    auto_channel_fallback=true
   fi
 fi
 
@@ -68,15 +100,20 @@ if [[ $build_only == false ]]; then
   sudo apt-get update -q
   sudo apt-get install -y curl git tmux rsync ca-certificates python3 dbus-daemon \
     brightnessctl xdg-desktop-portal-gnome xdg-desktop-portal-gtk apparmor-utils \
-    plymouth plymouth-themes build-essential xz-utils
+    plymouth plymouth-themes build-essential xz-utils mokutil
 fi
 
 if ! command -v nix >/dev/null && [[ ! -x /nix/var/nix/profiles/default/bin/nix ]]; then
   [[ $build_only == false ]] || fail 'Nix is not installed; run without --build-only first.'
   installer=$(mktemp)
-  curl --fail --location --proto '=https' --tlsv1.2 https://nixos.org/nix/install -o "$installer"
+  trap 'rm -f "$installer"' EXIT
+  curl --fail --location --proto '=https' --tlsv1.2 "$NIX_INSTALLER_URL" -o "$installer"
+  actual_nix_sha="$(sha256sum "$installer" | awk '{print $1}')"
+  [[ "$actual_nix_sha" == "$NIX_INSTALLER_SHA256" ]] \
+    || fail "Nix installer SHA-256 mismatch ($actual_nix_sha != $NIX_INSTALLER_SHA256)"
   sh "$installer" --daemon --yes
   rm -f "$installer"
+  trap - EXIT
 fi
 
 export PATH="/nix/var/nix/profiles/default/bin:$HOME/.nix-profile/bin:$PATH"
@@ -94,10 +131,21 @@ git init -q "$run/source"
 git -C "$run/source" remote add origin "$repo"
 git -C "$run/source" fetch --depth=1 origin "${revision:-refs/heads/$channel}"
 git -C "$run/source" checkout --detach -q FETCH_HEAD
+
+if [[ ! -f $run/source/fleet/ubuntu-n1x/prepare-profile.py && $auto_channel_fallback == true && $channel == fleet-stable ]]; then
+  echo "NOTE: fleet-stable does not yet include fleet/ubuntu-n1x; tracking main until promoted." >&2
+  channel=main
+  git -C "$run/source" fetch --depth=1 origin "refs/heads/$channel"
+  git -C "$run/source" checkout --detach -q FETCH_HEAD
+fi
+
 revision=$(git -C "$run/source" rev-parse HEAD)
 [[ -f $run/source/fleet/ubuntu-n1x/prepare-profile.py ]] \
   || fail 'Selected revision does not include fleet/ubuntu-n1x; pass --channel main.'
 printf '%s\n' "$revision" > "$run/source-revision"
+if [[ -n $channel ]]; then
+  printf '%s\n' "$channel" > "$run/release-channel"
+fi
 
 if [[ $upgrade_nvidia == true && $build_only == false ]]; then
   sudo bash "$run/source/fleet/ubuntu-n1x/update-nvidia-driver.sh"

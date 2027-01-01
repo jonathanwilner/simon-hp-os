@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Native desktop & hpos-updater:// protocol launcher for HP-OS N1X.
+
+Validates all inputs against strict allowlists, requires explicit local user
+confirmation before running any update, and executes update-hp-os.sh inside a
+visible desktop terminal session without requiring manual curl commands.
+"""
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from urllib.parse import parse_qs, urlparse
+
+REPO_URL = "https://github.com/jonathanwilner/simon-hp-os.git"
+ALLOWED_CHANNELS = {"main", "fleet-stable"}
+COMMIT_RE = re.compile(r"^[a-f0-9]{40}$")
+
+
+def parse_request(argv: list[str]) -> dict:
+    channel = "main"
+    revision = ""
+    nvidia = True
+    dry_run = False
+    confirmed = False
+
+    parser = argparse.ArgumentParser(description="HP-OS N1X Desktop & NVIDIA 620.85.02 Updater")
+    parser.add_argument("uri", nargs="?", default="")
+    parser.add_argument("--channel", choices=sorted(ALLOWED_CHANNELS), default="")
+    parser.add_argument("--revision", default="")
+    parser.add_argument("--no-nvidia", action="store_true")
+    parser.add_argument("--build-only", action="store_true")
+    parser.add_argument("--in-terminal", action="store_true")
+    parser.add_argument("--confirmed", action="store_true")
+    args = parser.parse_args(argv)
+
+    if args.uri.startswith("hpos-updater://"):
+        parsed = urlparse(args.uri)
+        qs = parse_qs(parsed.query)
+        raw_chan = (qs.get("channel") or [""])[0].strip()
+        if raw_chan in ALLOWED_CHANNELS:
+            channel = raw_chan
+        raw_rev = (qs.get("revision") or [""])[0].strip()
+        if raw_rev and COMMIT_RE.fullmatch(raw_rev):
+            revision = raw_rev
+        if (qs.get("nvidia") or ["1"])[0] == "0":
+            nvidia = False
+        if (qs.get("dry_run") or ["0"])[0] == "1":
+            dry_run = True
+
+    if args.channel:
+        channel = args.channel
+    if args.revision:
+        if not COMMIT_RE.fullmatch(args.revision):
+            raise SystemExit("Invalid 40-character Git commit revision.")
+        revision = args.revision
+    if args.no_nvidia:
+        nvidia = False
+    if args.build_only:
+        dry_run = True
+    if args.confirmed:
+        confirmed = True
+
+    return {
+        "channel": channel,
+        "revision": revision,
+        "nvidia": nvidia,
+        "dry_run": dry_run,
+        "in_terminal": args.in_terminal,
+        "confirmed": confirmed,
+    }
+
+
+def confirm_with_zenity(req: dict) -> bool | None:
+    zenity = shutil.which("zenity")
+    if not zenity or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return None
+    target = req["revision"][:12] if req["revision"] else req["channel"]
+    nv_label = "Upgrade to 620.85.02 (Omarchy N1X patches)" if req["nvidia"] and not req["dry_run"] else "Unchanged"
+    mode_label = "Dry-run Nix build only" if req["dry_run"] else "Install & activate"
+    summary = (
+        f"Source: github.com/jonathanwilner/simon-hp-os ({target})\n"
+        f"NVIDIA Driver: {nv_label}\n"
+        f"Mode: {mode_label}"
+    )
+    res = subprocess.run(
+        [
+            zenity,
+            "--question",
+            "--title=HP-OS N1X Updater",
+            "--ok-label=Run Update",
+            "--cancel-label=Cancel",
+            f"--text={summary}",
+            "--width=440",
+        ],
+        check=False,
+    )
+    return res.returncode == 0
+
+
+def launch_in_terminal(req: dict) -> int:
+    self_bin = str(Path(__file__).resolve())
+    inner = [self_bin, "--in-terminal", "--channel", req["channel"]]
+    if req["revision"]:
+        inner += ["--revision", req["revision"]]
+    if not req["nvidia"]:
+        inner.append("--no-nvidia")
+    if req["dry_run"]:
+        inner.append("--build-only")
+    if req["confirmed"]:
+        inner.append("--confirmed")
+
+    terminals = [
+        ("ghostty", ["ghostty", "-e", *inner]),
+        ("ptyxis", ["ptyxis", "--", *inner]),
+        ("kgx", ["kgx", "--", *inner]),
+        ("gnome-terminal", ["gnome-terminal", "--", *inner]),
+        ("xfce4-terminal", ["xfce4-terminal", "-x", *inner]),
+        ("x-terminal-emulator", ["x-terminal-emulator", "-e", *inner]),
+        ("xterm", ["xterm", "-e", *inner]),
+    ]
+    for name, cmd in terminals:
+        if shutil.which(name):
+            subprocess.Popen(cmd)
+            return 0
+    return 1
+
+
+def run_update_in_terminal(req: dict) -> int:
+    print("=== HP-OS N1X & NVIDIA 620.85.02 Updater ===")
+    print(f"Repository : {REPO_URL}")
+    print(f"Target     : {req['revision'] or req['channel']}")
+    print(f"NVIDIA 620 : {'enabled' if req['nvidia'] and not req['dry_run'] else 'skipped'}")
+    print(f"Mode       : {'dry-run (--build-only)' if req['dry_run'] else 'install & activate'}")
+    print()
+
+    if not req["confirmed"]:
+        try:
+            ans = input("Proceed with HP-OS N1X update? [y/N]: ").strip().lower()
+        except EOFError:
+            return 1
+        if ans not in {"y", "yes"}:
+            print("Cancelled.")
+            return 0
+
+    checkout = Path.home() / "src/simon-hp-os"
+    checkout.parent.mkdir(parents=True, exist_ok=True)
+    fetch_ref = req["revision"] if req["revision"] else f"refs/heads/{req['channel']}"
+    if not (checkout / ".git").exists():
+        if not shutil.which("git"):
+            subprocess.run(["sudo", "apt-get", "update", "-q"], check=True)
+            subprocess.run(["sudo", "apt-get", "install", "-y", "git", "curl", "ca-certificates"], check=True)
+        subprocess.run(["git", "clone", "--branch", req["channel"], "--", REPO_URL, str(checkout)], check=True)
+    else:
+        subprocess.run(["git", "-C", str(checkout), "fetch", "origin", fetch_ref], check=True)
+
+    if req["revision"]:
+        cmd = ["bash", str(checkout / "fleet/ubuntu-n1x/bootstrap.sh"), "--source-revision", req["revision"], "--attach"]
+    else:
+        cmd = ["bash", str(checkout / "update-hp-os.sh"), "--checkout", str(checkout), "--attach"]
+        if req["channel"] == "main":
+            cmd.append("--development")
+        else:
+            cmd += ["--branch", req["channel"]]
+
+    if req["nvidia"] and not req["dry_run"]:
+        cmd.append("--upgrade-nvidia")
+    if req["dry_run"]:
+        cmd.append("--build-only")
+
+    rc = subprocess.run(cmd, check=False).returncode
+    print()
+    print("Update finished successfully." if rc == 0 else f"Update exited with status {rc}.")
+    if sys.stdin.isatty():
+        try:
+            input("Press Enter to close...")
+        except EOFError:
+            pass
+    return rc
+
+
+def main() -> int:
+    if os.geteuid() == 0:
+        print("Run hp-os-n1x-updater as your normal desktop user, without sudo.", file=sys.stderr)
+        return 1
+    req = parse_request(sys.argv[1:])
+    if not req["in_terminal"] and not sys.stdin.isatty():
+        zen = confirm_with_zenity(req)
+        if zen is False:
+            return 0
+        if zen is True:
+            req["confirmed"] = True
+        return launch_in_terminal(req)
+    return run_update_in_terminal(req)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

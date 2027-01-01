@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Deterministic rootless Debian (.deb) package builder for hp-os-n1x-updater."""
+import gzip
+import hashlib
+import io
+from pathlib import Path
+import sys
+import tarfile
+
+HERE = Path(__file__).resolve().parent
+FIXED_MTIME = 1798761600  # 2027-01-01T00:00:00Z
+PKG_NAME = "hp-os-n1x-updater"
+PKG_VERSION = "2027.01.01-1"
+PKG_ARCH = "arm64"
+
+
+def _add_tar_bytes(tf: tarfile.TarFile, name: str, data: bytes, mode: int) -> None:
+    info = tarfile.TarInfo(name=name)
+    info.size = len(data)
+    info.mode = mode
+    info.uid = 0
+    info.gid = 0
+    info.uname = "root"
+    info.gname = "root"
+    info.mtime = FIXED_MTIME
+    tf.addfile(info, io.BytesIO(data))
+
+
+def _add_tar_dir(tf: tarfile.TarFile, name: str, mode: int = 0o755) -> None:
+    info = tarfile.TarInfo(name=name)
+    info.type = tarfile.DIRTYPE
+    info.size = 0
+    info.mode = mode
+    info.uid = 0
+    info.gid = 0
+    info.uname = "root"
+    info.gname = "root"
+    info.mtime = FIXED_MTIME
+    tf.addfile(info)
+
+
+def _gzip_tar(build_fn) -> bytes:
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.GNU_FORMAT) as tf:
+        build_fn(tf)
+    gz = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=gz, mtime=FIXED_MTIME) as gzf:
+        gzf.write(raw.getvalue())
+    return gz.getvalue()
+
+
+def _ar_member(name: str, payload: bytes) -> bytes:
+    header = (
+        f"{name:<16}"
+        f"{FIXED_MTIME:<12}"
+        f"{0:<6}"
+        f"{0:<6}"
+        f"{0o100644:<8o}"
+        f"{len(payload):<10}"
+        "`\n"
+    ).encode("ascii")
+    pad = b"\n" if (len(payload) % 2 == 1) else b""
+    return header + payload + pad
+
+
+def build_deb(out_path: Path) -> str:
+    files = [
+        ("usr/bin/hp-os-n1x-updater", (HERE / "hp-os-n1x-updater").read_bytes(), 0o755),
+        ("usr/bin/hp-os-n1x-agent", (HERE / "hp-os-n1x-agent").read_bytes(), 0o755),
+        (
+            "usr/lib/systemd/user/hp-os-n1x-agent.service",
+            (HERE / "hp-os-n1x-agent.service").read_bytes(),
+            0o644,
+        ),
+        (
+            "usr/share/applications/hp-os-n1x-updater.desktop",
+            (HERE / "hp-os-n1x-updater.desktop").read_bytes(),
+            0o644,
+        ),
+    ]
+
+    installed_kib = max(1, (sum(len(b) for _, b, _ in files) + 1023) // 1024)
+
+    def make_data(tf: tarfile.TarFile) -> None:
+        for d in (
+            ".",
+            "./usr",
+            "./usr/bin",
+            "./usr/lib",
+            "./usr/lib/systemd",
+            "./usr/lib/systemd/user",
+            "./usr/share",
+            "./usr/share/applications",
+        ):
+            _add_tar_dir(tf, d)
+        for rel, data, mode in files:
+            _add_tar_bytes(tf, f"./{rel}", data, mode)
+
+    data_tar_gz = _gzip_tar(make_data)
+
+    md5_lines = "".join(f"{hashlib.md5(data).hexdigest()}  {rel}\n" for rel, data, _ in files).encode("utf-8")
+    control = (
+        f"Package: {PKG_NAME}\n"
+        f"Version: {PKG_VERSION}\n"
+        "Section: admin\n"
+        "Priority: optional\n"
+        f"Architecture: {PKG_ARCH}\n"
+        "Depends: python3, git, curl, ca-certificates\n"
+        "Recommends: zenity, mokutil, xdg-utils, desktop-file-utils\n"
+        f"Installed-Size: {installed_kib}\n"
+        "Maintainer: Jonathan Wilner <jonathan@teamwilner.com>\n"
+        "Homepage: https://jonathanwilner.github.io/simon-hp-os/\n"
+        "Description: Zero-curl desktop and browser updater for HP-OS on NVIDIA N1X\n"
+        " Installs the HP-OS N1X desktop updater, hpos-updater:// protocol handler\n"
+        " with local confirmation prompt, and read-only localhost status agent.\n"
+    ).encode("utf-8")
+
+    postinst = (
+        "#!/bin/sh\n"
+        "set -e\n"
+        "if command -v update-desktop-database >/dev/null 2>&1; then\n"
+        "  update-desktop-database -q /usr/share/applications || true\n"
+        "fi\n"
+        "if [ -d /etc/systemd/user ]; then\n"
+        "  mkdir -p /etc/systemd/user/default.target.wants\n"
+        "  ln -sfn /usr/lib/systemd/user/hp-os-n1x-agent.service /etc/systemd/user/default.target.wants/hp-os-n1x-agent.service || true\n"
+        "fi\n"
+        "for rdir in /run/user/*; do\n"
+        "  [ -S \"$rdir/bus\" ] || continue\n"
+        "  uid=\"${rdir##*/}\"\n"
+        "  uname=\"$(getent passwd \"$uid\" | cut -d: -f1 || true)\"\n"
+        "  [ -n \"$uname\" ] || continue\n"
+        "  runuser -u \"$uname\" -- env XDG_RUNTIME_DIR=\"$rdir\" DBUS_SESSION_BUS_ADDRESS=\"unix:path=$rdir/bus\" \\\n"
+        "    systemctl --user daemon-reload >/dev/null 2>&1 || true\n"
+        "  runuser -u \"$uname\" -- env XDG_RUNTIME_DIR=\"$rdir\" DBUS_SESSION_BUS_ADDRESS=\"unix:path=$rdir/bus\" \\\n"
+        "    systemctl --user restart hp-os-n1x-agent.service >/dev/null 2>&1 || true\n"
+        "  if command -v xdg-mime >/dev/null 2>&1; then\n"
+        "    runuser -u \"$uname\" -- env XDG_RUNTIME_DIR=\"$rdir\" \\\n"
+        "      xdg-mime default hp-os-n1x-updater.desktop x-scheme-handler/hpos-updater >/dev/null 2>&1 || true\n"
+        "  fi\n"
+        "done\n"
+        "exit 0\n"
+    ).encode("utf-8")
+
+    prerm = (
+        "#!/bin/sh\n"
+        "set -e\n"
+        "rm -f /etc/systemd/user/default.target.wants/hp-os-n1x-agent.service || true\n"
+        "exit 0\n"
+    ).encode("utf-8")
+
+    def make_control(tf: tarfile.TarFile) -> None:
+        _add_tar_dir(tf, ".")
+        _add_tar_bytes(tf, "./control", control, 0o644)
+        _add_tar_bytes(tf, "./md5sums", md5_lines, 0o644)
+        _add_tar_bytes(tf, "./postinst", postinst, 0o755)
+        _add_tar_bytes(tf, "./prerm", prerm, 0o755)
+
+    control_tar_gz = _gzip_tar(make_control)
+
+    deb_bytes = (
+        b"!<arch>\n"
+        + _ar_member("debian-binary", b"2.0\n")
+        + _ar_member("control.tar.gz", control_tar_gz)
+        + _ar_member("data.tar.gz", data_tar_gz)
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(deb_bytes)
+    return hashlib.sha256(deb_bytes).hexdigest()
+
+
+def main() -> int:
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(f"/tmp/{PKG_NAME}_{PKG_VERSION}_{PKG_ARCH}.deb")
+    digest = build_deb(out)
+    print(f"{digest}  {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
