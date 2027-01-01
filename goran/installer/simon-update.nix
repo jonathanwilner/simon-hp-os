@@ -1,5 +1,6 @@
 { config, pkgs, lib, ... }:
 let
+  isSimon = config.home.username == "simon";
   dashboard = pkgs.callPackage ../../pkgs/nom-dashboard.nix { };
   updater = pkgs.writeShellApplication {
     name = "simon-desktop-update";
@@ -20,7 +21,7 @@ in {
     Hidden=true
   '';
   dconf.settings."com/ubuntu/update-notifier".no-show-notifications = true;
-  xdg.desktopEntries.simon-updates = {
+  xdg.desktopEntries.simon-updates = lib.mkIf isSimon {
     name = "Update Applications";
     comment = "Apply the tested fleet release and update your Flatpak applications";
     exec = "${updater}/bin/simon-desktop-update --attach";
@@ -28,7 +29,7 @@ in {
     terminal = true;
     categories = [ "System" "Settings" ];
   };
-  xdg.desktopEntries.simon-update-status = {
+  xdg.desktopEntries.simon-update-status = lib.mkIf isSimon {
     name = "Update Status";
     comment = "Show the desktop revision, application versions and Ubuntu update status";
     exec = "${updater}/bin/simon-desktop-update --status-window";
@@ -50,9 +51,13 @@ in {
     if [ -z "''${DRY_RUN_CMD:-}" ]; then
       branding_state="''${XDG_STATE_HOME:-${config.home.homeDirectory}/.local/state}/simon-desktop-update"
       mkdir -p "$branding_state"
-      if /usr/bin/sudo /usr/bin/bash ${../../fleet/ubuntu-branding}/refresh-managed.sh ${lib.escapeShellArg config.home.username}; then
+      sudo_flags=()
+      if [ ! -t 0 ]; then
+        sudo_flags=(-n)
+      fi
+      if /usr/bin/sudo "''${sudo_flags[@]}" /usr/bin/bash ${../../fleet/ubuntu-branding}/refresh-managed.sh ${lib.escapeShellArg config.home.username} 2>/dev/null; then
         rm -f "$branding_state/branding-pending"
-      else
+      elif [ -t 0 ]; then
         printf '%s\n' 'Boot/login setup is incomplete. Check the update log, resolve its preflight, and run Update Applications again.' > "$branding_state/branding-pending"
         cat "$branding_state/branding-pending" >&2
       fi

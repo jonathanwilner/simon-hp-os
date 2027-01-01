@@ -74,6 +74,11 @@ def build_deb(out_path: Path) -> str:
             0o755,
         ),
         (
+            "usr/share/hp-os-n1x/pin-desktop-links.py",
+            (HERE.parent / "pin-desktop-links.py").read_bytes(),
+            0o755,
+        ),
+        (
             "usr/lib/systemd/user/hp-os-n1x-agent.service",
             (HERE / "hp-os-n1x-agent.service").read_bytes(),
             0o644,
@@ -91,6 +96,11 @@ def build_deb(out_path: Path) -> str:
         (
             "usr/share/applications/hp-os-n1x-updater.desktop",
             (HERE / "hp-os-n1x-updater.desktop").read_bytes(),
+            0o644,
+        ),
+        (
+            "usr/share/applications/hp-os-n1x-rollback.desktop",
+            (HERE / "hp-os-n1x-rollback.desktop").read_bytes(),
             0o644,
         ),
     ]
@@ -154,6 +164,8 @@ def build_deb(out_path: Path) -> str:
         "    systemctl --user restart hp-os-n1x-agent.service >/dev/null 2>&1 || true\n"
         "  runuser -u \"$uname\" -- env XDG_RUNTIME_DIR=\"$rdir\" DBUS_SESSION_BUS_ADDRESS=\"unix:path=$rdir/bus\" \\\n"
         "    systemctl --user enable --now hp-os-n1x-autoupdate.timer >/dev/null 2>&1 || true\n"
+        "  runuser -u \"$uname\" -- env XDG_RUNTIME_DIR=\"$rdir\" DBUS_SESSION_BUS_ADDRESS=\"unix:path=$rdir/bus\" \\\n"
+        "    /usr/bin/python3 /usr/share/hp-os-n1x/pin-desktop-links.py --updater-exec /usr/bin/hp-os-n1x-updater >/dev/null 2>&1 || true\n"
         "  runuser -u \"$uname\" -- /usr/bin/python3 /usr/share/hp-os-n1x/report-telemetry.py deb_installed --trigger deb_postinst >/dev/null 2>&1 || true\n"
         "  if command -v xdg-mime >/dev/null 2>&1; then\n"
         "    runuser -u \"$uname\" -- env XDG_RUNTIME_DIR=\"$rdir\" \\\n"

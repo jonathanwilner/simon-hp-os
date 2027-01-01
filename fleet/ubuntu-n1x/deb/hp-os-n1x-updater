@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
-"""Native desktop app, auto-update controller, & hpos-updater:// handler for HP-OS N1X.
+"""HP-OS / HarmonyOS 7 (沉浸光感) Native Desktop Updater, Auto-Update Controller & Rollback GUI.
 
-- When opened from the desktop app grid ('HP-OS N1X Updater') without a URI, displays
-  a native GTK control window (with terminal fallback) showing live revision, NVIDIA
-  driver state, Automatic Updates mode selector (Every 6h / Build Only / Manual), and
-  one-click 'Check & Update Now'.
-- When invoked via hpos-updater://launch?..., validates parameters against strict
-  allowlists and requires explicit local user confirmation before running.
-- Reports update lifecycle telemetry to https://gmtupdates.hpconsumertests.com.
+- Borderless GMT-OS / Wayland surface with HarmonyOS 7 Light (#F1F3F5 / #FFFFFF / #0A59F7)
+  and Dark (#18181A / #202224 / #5291FF) tokens, directional specular rims, HarmonyOS Sans
+  tabular-nums, zero status pills, zero macOS/Windows titlebar chrome, and concise labels.
+- Two views inside one native app:
+    1. Updater  : Live host/driver/commit telemetry, Channel switch, Auto-Update (6h) mode,
+                  NVIDIA 620.85.02 switch, and Update Now.
+    2. Rollback : Interactive Home Manager generation list with commit/channel metadata,
+                  one-click Restore Selected Generation with live activation log, and host
+                  NVIDIA module backup inventory.
+- Handles hpos-updater://launch?... and hpos-updater://rollback protocol links with a
+  HarmonyOS 7 local confirmation dialog before executing any update.
 """
+from __future__ import annotations
+
 import argparse
+import datetime as dt
 import json
 import os
 from pathlib import Path
@@ -18,13 +25,16 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
 REPO_URL = "https://github.com/jonathanwilner/simon-hp-os.git"
+PORTAL_URL = "https://gmtupdates.hpconsumertests.com/"
 ALLOWED_CHANNELS = {"main", "fleet-stable"}
 ALLOWED_AUTO_MODES = ("auto", "stage", "manual")
 COMMIT_RE = re.compile(r"^[a-f0-9]{40}$")
+GEN_LINK_RE = re.compile(r"^home-manager-(\d+)-link$")
 
 
 def _read_first(path: Path) -> str:
@@ -32,6 +42,42 @@ def _read_first(path: Path) -> str:
         return path.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
     except Exception:
         return ""
+
+
+def get_theme_preference() -> str:
+    cfg_home = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    state_home = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+    ui_pref = _read_first(cfg_home / "hp-os-n1x/ui-theme")
+    if ui_pref in {"light", "dark"}:
+        return ui_pref
+    dms_mode = _read_first(state_home / "dms-theme-mode")
+    if dms_mode in {"light", "dark"}:
+        return dms_mode
+    try:
+        res = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+        if "prefer-dark" in (res.stdout or "").lower():
+            return "dark"
+    except Exception:
+        pass
+    return "light"
+
+
+def save_theme_preference(theme: str) -> None:
+    if theme not in {"light", "dark"}:
+        return
+    cfg_home = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    p = cfg_home / "hp-os-n1x/ui-theme"
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(theme + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def get_autoupdate_mode() -> str:
@@ -55,15 +101,13 @@ def set_autoupdate_mode(mode: str) -> None:
     p.write_text(json.dumps({"mode": mode}, indent=2) + "\n", encoding="utf-8")
     systemctl = shutil.which("systemctl")
     if systemctl:
-        if mode == "manual":
-            subprocess.run([systemctl, "--user", "enable", "--now", "hp-os-n1x-autoupdate.timer"], check=False)
-        else:
-            subprocess.run([systemctl, "--user", "enable", "--now", "hp-os-n1x-autoupdate.timer"], check=False)
+        subprocess.run([systemctl, "--user", "enable", "--now", "hp-os-n1x-autoupdate.timer"], check=False)
 
 
 def _report_telemetry(event_type: str, trigger: str, **kwargs) -> None:
     candidates = [
         Path("/usr/share/hp-os-n1x/report-telemetry.py"),
+        Path(__file__).resolve().parent / "report-telemetry.py",
         Path(__file__).resolve().parent.parent / "report-telemetry.py",
         Path.home() / "src/simon-hp-os/fleet/ubuntu-n1x/report-telemetry.py",
     ]
@@ -77,14 +121,305 @@ def _report_telemetry(event_type: str, trigger: str, **kwargs) -> None:
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
 
 
+def discover_generations(state_home: Path | None = None) -> list[dict]:
+    base = state_home or Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+    profiles_dir = base / "nix/profiles"
+    hm_current_link = profiles_dir / "home-manager"
+    current_target = ""
+    try:
+        if hm_current_link.exists():
+            current_target = str(hm_current_link.resolve())
+    except OSError:
+        pass
+
+    # Map store paths -> (commit, channel) from updater run records
+    run_provenance: dict[str, tuple[str, str]] = {}
+    for tracker_dir in (base / "hp-os-n1x", base / "simon-desktop-update"):
+        if not tracker_dir.is_dir():
+            continue
+        for entry in tracker_dir.iterdir():
+            if not entry.is_dir() or entry.is_symlink():
+                continue
+            cand = entry / "candidate"
+            try:
+                if cand.exists():
+                    target = str(cand.resolve())
+                    rev = _read_first(entry / "source-revision")
+                    chan = _read_first(entry / "release-channel") or "main"
+                    if target and rev:
+                        run_provenance[target] = (rev, chan)
+            except OSError:
+                continue
+
+    generations: list[dict] = []
+    if profiles_dir.is_dir():
+        for link in profiles_dir.iterdir():
+            m = GEN_LINK_RE.match(link.name)
+            if not m:
+                continue
+            gen_num = int(m.group(1))
+            try:
+                st = link.lstat()
+                target_path = link.resolve()
+            except OSError:
+                continue
+            if not (target_path / "activate").is_file():
+                continue
+            target_str = str(target_path)
+            rev, chan = run_provenance.get(target_str, ("", ""))
+            created_utc = dt.datetime.fromtimestamp(st.st_mtime, tz=dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            store_short = target_path.name[:12]
+            generations.append(
+                {
+                    "number": gen_num,
+                    "linkPath": str(link),
+                    "storePath": target_str,
+                    "storeShort": store_short,
+                    "revision": rev,
+                    "channel": chan,
+                    "createdUtc": created_utc,
+                    "isCurrent": target_str == current_target,
+                }
+            )
+
+    generations.sort(key=lambda g: g["number"], reverse=True)
+    return generations
+
+
+def discover_nvidia_backups() -> list[str]:
+    bdir = Path("/var/backups")
+    if not bdir.is_dir():
+        return []
+    items = sorted(
+        (p.name for p in bdir.glob("nvidia-modules-before-*") if p.is_dir()),
+        reverse=True,
+    )
+    return items[:5]
+
+
+def build_harmony_css(theme: str) -> bytes:
+    if theme == "dark":
+        canvas = "#18181A"
+        surface = "#202224"
+        elevated = "#303336"
+        elevated_hover = "#3A3E42"
+        brand = "#5291FF"
+        brand_fill = "#317AF7"
+        brand_hover = "#5291FF"
+        accent_soft = "rgba(82, 145, 255, 0.20)"
+        rim = "rgba(255, 255, 255, 0.13)"
+        rim_active = "#5291FF"
+        txt_primary = "#E5E5E5"
+        txt_secondary = "#AFB8C6"
+        divider = "rgba(255, 255, 255, 0.10)"
+        danger = "#E64548"
+        success = "#58C979"
+    else:
+        canvas = "#F1F3F5"
+        surface = "#FFFFFF"
+        elevated = "#E8EDF3"
+        elevated_hover = "#DFE6EE"
+        brand = "#0A59F7"
+        brand_fill = "#0A59F7"
+        brand_hover = "#007DFF"
+        accent_soft = "rgba(10, 89, 247, 0.14)"
+        rim = "rgba(10, 89, 247, 0.16)"
+        rim_active = "#0A59F7"
+        txt_primary = "#182431"
+        txt_secondary = "#606976"
+        divider = "rgba(0, 0, 0, 0.09)"
+        danger = "#FA2A2D"
+        success = "#087A45"
+
+    css = f"""
+    window, .hds-window {{
+      background-color: {canvas};
+      color: {txt_primary};
+      font-family: "HarmonyOS Sans", "Inter", "Cantarell", sans-serif;
+    }}
+    .hds-shell {{
+      background-color: {canvas};
+      padding: 16px;
+    }}
+    .hds-topbar {{
+      background-color: {surface};
+      border: 1px solid {rim};
+      border-radius: 22px;
+      padding: 8px 12px 8px 18px;
+    }}
+    .hds-title {{
+      font-size: 15.5px;
+      font-weight: 700;
+      color: {txt_primary};
+    }}
+    .hds-card {{
+      background-color: {surface};
+      border: 1px solid {rim};
+      border-radius: 20px;
+      padding: 16px 18px;
+    }}
+    .hds-section-label {{
+      font-size: 14px;
+      font-weight: 700;
+      color: {txt_primary};
+    }}
+    .hds-key {{
+      font-size: 13px;
+      color: {txt_secondary};
+    }}
+    .hds-val {{
+      font-size: 13px;
+      font-weight: 600;
+      color: {txt_primary};
+      font-feature-settings: "tnum";
+    }}
+    .hds-mono {{
+      font-family: "Fira Mono", "JetBrains Mono", monospace;
+      font-size: 12px;
+      font-feature-settings: "tnum";
+    }}
+    .hds-sub {{
+      font-size: 11.5px;
+      color: {txt_secondary};
+      font-feature-settings: "tnum";
+    }}
+    .hds-ok {{
+      color: {success};
+      font-weight: 600;
+    }}
+    .hds-err {{
+      color: {danger};
+      font-weight: 600;
+    }}
+    .hds-divider {{
+      background-color: {divider};
+      min-height: 1px;
+    }}
+    button.hds-tab, button.hds-nav {{
+      background-image: none;
+      background-color: {elevated};
+      color: {txt_primary};
+      border: 1px solid transparent;
+      border-radius: 15px;
+      padding: 6px 13px;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: none;
+    }}
+    button.hds-tab:hover, button.hds-nav:hover {{
+      background-color: {elevated_hover};
+    }}
+    button.hds-tab-active {{
+      background-image: none;
+      background-color: {accent_soft};
+      color: {brand};
+      border: 1px solid {rim_active};
+      border-radius: 15px;
+      padding: 6px 13px;
+      font-size: 12.5px;
+      font-weight: 700;
+      box-shadow: none;
+    }}
+    button.hds-seg {{
+      background-image: none;
+      background-color: {elevated};
+      color: {txt_secondary};
+      border: 1px solid transparent;
+      border-radius: 13px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: none;
+    }}
+    button.hds-seg-active {{
+      background-image: none;
+      background-color: {accent_soft};
+      color: {brand};
+      border: 1px solid {rim_active};
+      border-radius: 13px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      box-shadow: none;
+    }}
+    button.hds-primary {{
+      background-image: none;
+      background-color: {brand_fill};
+      color: #FFFFFF;
+      border: 1px solid {rim_active};
+      border-radius: 15px;
+      padding: 11px 18px;
+      font-size: 14px;
+      font-weight: 700;
+      box-shadow: none;
+    }}
+    button.hds-primary:hover {{
+      background-color: {brand_hover};
+    }}
+    button.hds-primary:disabled {{
+      opacity: 0.48;
+    }}
+    button.hds-secondary {{
+      background-image: none;
+      background-color: {elevated};
+      color: {txt_primary};
+      border: 1px solid {rim};
+      border-radius: 14px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: none;
+    }}
+    button.hds-secondary:hover {{
+      background-color: {elevated_hover};
+    }}
+    .hds-row-box {{
+      background-color: {elevated};
+      border: 1px solid transparent;
+      border-radius: 13px;
+      padding: 10px 14px;
+    }}
+    .hds-gen-row {{
+      background-color: {elevated};
+      border: 1px solid transparent;
+      border-radius: 13px;
+      padding: 10px 14px;
+      margin-bottom: 6px;
+    }}
+    .hds-gen-row-selected {{
+      background-color: {accent_soft};
+      border: 1.5px solid {rim_active};
+      border-radius: 13px;
+      padding: 10px 14px;
+      margin-bottom: 6px;
+    }}
+    list, listbox {{
+      background-color: transparent;
+    }}
+    listbox row {{
+      background-color: transparent;
+      padding: 0px;
+      outline: none;
+    }}
+    textview, textview text {{
+      background-color: {elevated};
+      color: {txt_primary};
+      font-family: "Fira Mono", "JetBrains Mono", monospace;
+      font-size: 11.5px;
+    }}
+    """
+    return css.encode("utf-8")
+
+
 def parse_request(argv: list[str]) -> dict:
     channel = "main"
     revision = ""
     nvidia = True
     dry_run = False
     confirmed = False
+    initial_tab = "updater"
 
-    parser = argparse.ArgumentParser(description="HP-OS N1X Desktop & NVIDIA 620.85.02 Updater")
+    parser = argparse.ArgumentParser(description="HP-OS N1X HarmonyOS 7 Desktop Updater & Rollback GUI")
     parser.add_argument("uri", nargs="?", default="")
     parser.add_argument("--channel", choices=sorted(ALLOWED_CHANNELS), default="")
     parser.add_argument("--revision", default="")
@@ -94,24 +429,33 @@ def parse_request(argv: list[str]) -> dict:
     parser.add_argument("--in-terminal", action="store_true")
     parser.add_argument("--confirmed", action="store_true")
     parser.add_argument("--gui", action="store_true")
+    parser.add_argument("--rollback-gui", action="store_true")
+    parser.add_argument("--theme", choices=["light", "dark"], default="")
+    parser.add_argument("--screenshot-out", default="")
     args = parser.parse_args(argv)
 
     from_uri = False
     if args.uri.startswith("hpos-updater://"):
-        from_uri = True
         parsed = urlparse(args.uri)
-        qs = parse_qs(parsed.query)
-        raw_chan = (qs.get("channel") or [""])[0].strip()
-        if raw_chan in ALLOWED_CHANNELS:
-            channel = raw_chan
-        raw_rev = (qs.get("revision") or [""])[0].strip()
-        if raw_rev and COMMIT_RE.fullmatch(raw_rev):
-            revision = raw_rev
-        if (qs.get("nvidia") or ["1"])[0] == "0":
-            nvidia = False
-        if (qs.get("dry_run") or ["0"])[0] == "1":
-            dry_run = True
+        host_or_action = (parsed.netloc or parsed.path or "").strip("/")
+        if host_or_action == "rollback":
+            initial_tab = "rollback"
+        else:
+            from_uri = True
+            qs = parse_qs(parsed.query)
+            raw_chan = (qs.get("channel") or [""])[0].strip()
+            if raw_chan in ALLOWED_CHANNELS:
+                channel = raw_chan
+            raw_rev = (qs.get("revision") or [""])[0].strip()
+            if raw_rev and COMMIT_RE.fullmatch(raw_rev):
+                revision = raw_rev
+            if (qs.get("nvidia") or ["1"])[0] == "0":
+                nvidia = False
+            if (qs.get("dry_run") or ["0"])[0] == "1":
+                dry_run = True
 
+    if args.rollback_gui:
+        initial_tab = "rollback"
     if args.channel:
         channel = args.channel
     if args.revision:
@@ -134,39 +478,107 @@ def parse_request(argv: list[str]) -> dict:
         "in_terminal": args.in_terminal,
         "confirmed": confirmed,
         "from_uri": from_uri,
-        "force_gui": args.gui,
+        "force_gui": args.gui or args.rollback_gui or bool(args.screenshot_out),
+        "initial_tab": initial_tab,
+        "theme_override": args.theme,
+        "screenshot_out": args.screenshot_out,
     }
 
 
-def confirm_with_zenity(req: dict) -> bool | None:
-    zenity = shutil.which("zenity")
-    if not zenity or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+def confirm_with_harmony_or_zenity(req: dict) -> bool | None:
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return None
     target = req["revision"][:12] if req["revision"] else req["channel"]
-    nv_label = "Upgrade to 620.85.02 (Omarchy N1X patches)" if req["nvidia"] and not req["dry_run"] else "Unchanged"
-    mode_label = "Dry-run Nix build only" if req["dry_run"] else "Install & activate"
-    summary = (
-        f"Source: github.com/jonathanwilner/simon-hp-os ({target})\n"
-        f"NVIDIA Driver: {nv_label}\n"
-        f"Mode: {mode_label}"
-    )
+    nv_val = "620.85.02 + Omarchy N1X" if req["nvidia"] and not req["dry_run"] else "Unchanged"
+    mode_val = "Dry-Run Build" if req["dry_run"] else "Install & Activate"
+
+    try:
+        import gi
+        gi.require_version("Gdk", "3.0")
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gdk, Gtk
+
+        theme = req.get("theme_override") or get_theme_preference()
+        provider = Gtk.CssProvider()
+        provider.load_from_data(build_harmony_css(theme))
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            Gtk.StyleContext.add_provider_for_screen(screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        result = {"accepted": False}
+        win = Gtk.Window(title="HP-OS N1X Updater")
+        win.set_default_size(440, 260)
+        win.set_decorated(False)
+        win.set_position(Gtk.WindowPosition.CENTER)
+        win.get_style_context().add_class("hds-window")
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        outer.get_style_context().add_class("hds-shell")
+        win.add(outer)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        card.get_style_context().add_class("hds-card")
+        outer.pack_start(card, True, True, 0)
+
+        hdr = Gtk.Label(label="Confirm HP-OS Update", xalign=0.0)
+        hdr.get_style_context().add_class("hds-title")
+        card.pack_start(hdr, False, False, 0)
+
+        for k, v in (
+            ("Target", f"simon-hp-os ({target})"),
+            ("NVIDIA Driver", nv_val),
+            ("Action", mode_val),
+        ):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            lk = Gtk.Label(label=k, xalign=0.0)
+            lk.get_style_context().add_class("hds-key")
+            lv = Gtk.Label(label=v, xalign=1.0)
+            lv.get_style_context().add_class("hds-val")
+            lv.set_hexpand(True)
+            row.pack_start(lk, False, False, 0)
+            row.pack_end(lv, False, False, 0)
+            card.pack_start(row, False, False, 0)
+
+        btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        b_cancel = Gtk.Button(label="Cancel")
+        b_cancel.get_style_context().add_class("hds-secondary")
+        b_ok = Gtk.Button(label="Run Update")
+        b_ok.get_style_context().add_class("hds-primary")
+
+        def on_cancel(_b):
+            result["accepted"] = False
+            win.destroy()
+
+        def on_ok(_b):
+            result["accepted"] = True
+            win.destroy()
+
+        b_cancel.connect("clicked", on_cancel)
+        b_ok.connect("clicked", on_ok)
+        btns.pack_start(b_cancel, True, True, 0)
+        btns.pack_start(b_ok, True, True, 0)
+        card.pack_end(btns, False, False, 4)
+
+        win.connect("destroy", Gtk.main_quit)
+        win.show_all()
+        Gtk.main()
+        return result["accepted"]
+    except Exception:
+        pass
+
+    zenity = shutil.which("zenity")
+    if not zenity:
+        return None
+    summary = f"Target: simon-hp-os ({target})\nNVIDIA Driver: {nv_val}\nMode: {mode_val}"
     res = subprocess.run(
-        [
-            zenity,
-            "--question",
-            "--title=HP-OS N1X Updater",
-            "--ok-label=Run Update",
-            "--cancel-label=Cancel",
-            f"--text={summary}",
-            "--width=440",
-        ],
+        [zenity, "--question", "--title=HP-OS N1X Updater", "--ok-label=Run Update", "--cancel-label=Cancel", f"--text={summary}", "--width=440"],
         check=False,
     )
     return res.returncode == 0
 
 
 def launch_in_terminal(req: dict) -> int:
-    self_bin = str(Path(__file__).resolve())
+    self_bin = shutil.which("hp-os-n1x-updater") or str(Path(__file__).resolve())
     inner = [self_bin, "--in-terminal", "--channel", req["channel"]]
     if req["revision"]:
         inner += ["--revision", req["revision"]]
@@ -193,16 +605,14 @@ def launch_in_terminal(req: dict) -> int:
     return 1
 
 
-def try_launch_gtk_window() -> bool:
+def try_launch_harmony_gui(req: dict) -> bool:
     if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return False
     try:
         import gi
-        try:
-            gi.require_version("Gtk", "3.0")
-        except ValueError:
-            return False
-        from gi.repository import Gtk
+        gi.require_version("Gdk", "3.0")
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gdk, GLib, Gtk
     except Exception:
         return False
 
@@ -210,84 +620,459 @@ def try_launch_gtk_window() -> bool:
     rev = _read_first(state_home / "hp-os-n1x/current/source-revision") or _read_first(
         state_home / "simon-desktop-update/current/source-revision"
     )
-    chan = _read_first(state_home / "hp-os-n1x/current/release-channel") or "main"
+    chan = _read_first(state_home / "hp-os-n1x/current/release-channel") or req["channel"] or "main"
+    dev_id = _read_first(state_home / "hp-os-n1x/device-id") or "—"
     nv_live = _read_first(Path("/sys/module/nvidia/version")) or "unloaded"
     kernel = platform.release()
+    nv_disk = ""
+    try:
+        r = subprocess.run(["modinfo", "-k", kernel, "-F", "version", "nvidia"], capture_output=True, text=True, timeout=2, check=False)
+        if r.returncode == 0:
+            nv_disk = r.stdout.strip()
+    except Exception:
+        pass
 
-    win = Gtk.Window(title="HP-OS N1X Updater")
-    win.set_default_size(440, 320)
-    win.set_border_width(18)
+    ui_state = {
+        "theme": req.get("theme_override") or get_theme_preference(),
+        "tab": req.get("initial_tab") or "updater",
+        "channel": chan if chan in ALLOWED_CHANNELS else "main",
+        "autoupdate": get_autoupdate_mode(),
+        "nvidia": (nv_disk or nv_live) != "620.85.02",
+        "selectedGenPath": "",
+        "busy": False,
+    }
 
-    vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-    win.add(vbox)
+    provider = Gtk.CssProvider()
+    screen = Gdk.Screen.get_default()
+    if screen is not None:
+        Gtk.StyleContext.add_provider_for_screen(screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-    grid = Gtk.Grid(column_spacing=16, row_spacing=8)
-    rows = [
-        ("Installed Commit", rev[:12] if rev else "Not installed"),
-        ("Kernel", kernel),
-        ("Loaded NVIDIA", f"{nv_live} (target 620.85.02)"),
+    def apply_css():
+        provider.load_from_data(build_harmony_css(ui_state["theme"]))
+
+    apply_css()
+
+    win = Gtk.Window(title="HP-OS N1X")
+    win.set_default_size(760, 560)
+    win.set_decorated(False)
+    win.set_position(Gtk.WindowPosition.CENTER)
+    win.get_style_context().add_class("hds-window")
+
+    shell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+    shell.get_style_context().add_class("hds-shell")
+    win.add(shell)
+
+    # Top HarmonyOS 7 floating capsule bar (zero OS traffic lights / status pills)
+    topbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    topbar.get_style_context().add_class("hds-topbar")
+    shell.pack_start(topbar, False, False, 0)
+
+    title_lbl = Gtk.Label(label="HP-OS N1X", xalign=0.0)
+    title_lbl.get_style_context().add_class("hds-title")
+    topbar.pack_start(title_lbl, False, False, 4)
+
+    tab_updater_btn = Gtk.Button(label="Updater")
+    tab_rollback_btn = Gtk.Button(label="Rollback")
+    topbar.pack_start(tab_updater_btn, False, False, 2)
+    topbar.pack_start(tab_rollback_btn, False, False, 0)
+
+    btn_close = Gtk.Button(label="Close")
+    btn_close.get_style_context().add_class("hds-nav")
+    btn_close.connect("clicked", lambda _b: win.destroy())
+    topbar.pack_end(btn_close, False, False, 0)
+
+    btn_portal = Gtk.Button(label="Portal")
+    btn_portal.get_style_context().add_class("hds-nav")
+    def on_open_portal(_b):
+        opener = shutil.which("xdg-open")
+        if opener:
+            subprocess.Popen([opener, PORTAL_URL])
+    btn_portal.connect("clicked", on_open_portal)
+    topbar.pack_end(btn_portal, False, False, 0)
+
+    btn_theme = Gtk.Button(label="Light" if ui_state["theme"] == "dark" else "Dark")
+    btn_theme.get_style_context().add_class("hds-nav")
+    def on_toggle_theme(_b):
+        ui_state["theme"] = "light" if ui_state["theme"] == "dark" else "dark"
+        btn_theme.set_label("Light" if ui_state["theme"] == "dark" else "Dark")
+        save_theme_preference(ui_state["theme"])
+        apply_css()
+    btn_theme.connect("clicked", on_toggle_theme)
+    topbar.pack_end(btn_theme, False, False, 0)
+
+    stack = Gtk.Stack()
+    stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+    stack.set_transition_duration(180)
+    shell.pack_start(stack, True, True, 0)
+
+    # ---------------- PANE 1: UPDATER ----------------
+    pane_updater = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+    stack.add_named(pane_updater, "updater")
+
+    left_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    left_card.get_style_context().add_class("hds-card")
+    left_card.set_hexpand(True)
+    pane_updater.pack_start(left_card, True, True, 0)
+
+    lbl_ctrl = Gtk.Label(label="Controls", xalign=0.0)
+    lbl_ctrl.get_style_context().add_class("hds-section-label")
+    left_card.pack_start(lbl_ctrl, False, False, 0)
+
+    # Channel segmented control
+    chan_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    chan_btns: dict[str, Gtk.Button] = {}
+    for c_name in ("main", "fleet-stable"):
+        b = Gtk.Button(label=c_name)
+        b.set_hexpand(True)
+        chan_btns[c_name] = b
+        chan_box.pack_start(b, True, True, 0)
+    left_card.pack_start(chan_box, False, False, 0)
+
+    def sync_chan_styles():
+        for cname, btn in chan_btns.items():
+            ctx = btn.get_style_context()
+            ctx.remove_class("hds-seg")
+            ctx.remove_class("hds-seg-active")
+            ctx.add_class("hds-seg-active" if ui_state["channel"] == cname else "hds-seg")
+
+    for cname, btn in chan_btns.items():
+        btn.connect("clicked", lambda _b, c=cname: (ui_state.__setitem__("channel", c), sync_chan_styles()))
+    sync_chan_styles()
+
+    # Auto-update segmented control
+    lbl_auto = Gtk.Label(label="Automatic Updates (6h)", xalign=0.0)
+    lbl_auto.get_style_context().add_class("hds-key")
+    left_card.pack_start(lbl_auto, False, False, 0)
+
+    auto_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    auto_btns: dict[str, Gtk.Button] = {}
+    for m_id, m_text in (("auto", "Auto"), ("stage", "Stage"), ("manual", "Manual")):
+        b = Gtk.Button(label=m_text)
+        b.set_hexpand(True)
+        auto_btns[m_id] = b
+        auto_box.pack_start(b, True, True, 0)
+    left_card.pack_start(auto_box, False, False, 0)
+
+    lbl_auto_val = Gtk.Label(xalign=1.0)
+    lbl_auto_val.get_style_context().add_class("hds-val")
+
+    def sync_auto_styles():
+        mode_names = {"auto": "Automatic (6h)", "stage": "Stage Only (6h)", "manual": "Manual"}
+        lbl_auto_val.set_text(mode_names.get(ui_state["autoupdate"], ui_state["autoupdate"]))
+        for mid, btn in auto_btns.items():
+            ctx = btn.get_style_context()
+            ctx.remove_class("hds-seg")
+            ctx.remove_class("hds-seg-active")
+            ctx.add_class("hds-seg-active" if ui_state["autoupdate"] == mid else "hds-seg")
+
+    def on_pick_auto(mid: str):
+        ui_state["autoupdate"] = mid
+        set_autoupdate_mode(mid)
+        sync_auto_styles()
+        _report_telemetry("autoupdate_config", "desktop_app", channel=ui_state["channel"])
+
+    for mid, btn in auto_btns.items():
+        btn.connect("clicked", lambda _b, m=mid: on_pick_auto(m))
+
+    # NVIDIA switch row
+    nv_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    nv_row.get_style_context().add_class("hds-row-box")
+    nv_lbl = Gtk.Label(label="NVIDIA 620.85.02 + Omarchy N1X", xalign=0.0)
+    nv_lbl.get_style_context().add_class("hds-val")
+    nv_switch = Gtk.Switch()
+    nv_switch.set_active(ui_state["nvidia"])
+    nv_switch.connect("notify::active", lambda sw, _p: ui_state.__setitem__("nvidia", sw.get_active()))
+    nv_row.pack_start(nv_lbl, True, True, 0)
+    nv_row.pack_end(nv_switch, False, False, 0)
+    left_card.pack_start(nv_row, False, False, 2)
+
+    btn_update_now = Gtk.Button(label="Check & Update Now")
+    btn_update_now.get_style_context().add_class("hds-primary")
+    btn_open_rb = Gtk.Button(label="Open Rollback")
+    btn_open_rb.get_style_context().add_class("hds-secondary")
+    left_card.pack_end(btn_open_rb, False, False, 0)
+    left_card.pack_end(btn_update_now, False, False, 0)
+
+    # Right telemetry card
+    right_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    right_card.get_style_context().add_class("hds-card")
+    right_card.set_hexpand(True)
+    pane_updater.pack_start(right_card, True, True, 0)
+
+    lbl_tel = Gtk.Label(label="Telemetry", xalign=0.0)
+    lbl_tel.get_style_context().add_class("hds-section-label")
+    right_card.pack_start(lbl_tel, False, False, 0)
+
+    nv_display = f"{nv_live} → {nv_disk}" if (nv_disk and nv_disk != nv_live) else (nv_disk or nv_live)
+    lbl_commit_val = Gtk.Label(label=rev[:12] if rev else "—", xalign=1.0)
+    lbl_commit_val.get_style_context().add_class("hds-val")
+    lbl_commit_val.get_style_context().add_class("hds-mono")
+
+    telemetry_items = [
+        ("Device ID", Gtk.Label(label=dev_id, xalign=1.0), True),
+        ("Kernel", Gtk.Label(label=kernel, xalign=1.0), True),
+        ("NVIDIA Driver", Gtk.Label(label=nv_display, xalign=1.0), True),
+        ("Auto-Update", lbl_auto_val, False),
+        ("Unified Memory", Gtk.Label(label="NVreg_EnableSystemMemoryPools=0", xalign=1.0), True),
+        ("Active Commit", lbl_commit_val, True),
     ]
-    for idx, (k, v) in enumerate(rows):
-        lk = Gtk.Label(label=k, xalign=0.0)
-        lv = Gtk.Label(label=v, xalign=1.0)
-        lv.set_hexpand(True)
-        grid.attach(lk, 0, idx, 1, 1)
-        grid.attach(lv, 1, idx, 1, 1)
+    sync_auto_styles()
 
-    chan_combo = Gtk.ComboBoxText()
-    for c in ("main", "fleet-stable"):
-        chan_combo.append_text(c)
-    chan_combo.set_active(0 if chan != "fleet-stable" else 1)
-    grid.attach(Gtk.Label(label="Channel", xalign=0.0), 0, 3, 1, 1)
-    grid.attach(chan_combo, 1, 3, 1, 1)
+    for idx, (k_text, v_widget, is_mono) in enumerate(telemetry_items):
+        if idx > 0:
+            sep = Gtk.Box()
+            sep.get_style_context().add_class("hds-divider")
+            right_card.pack_start(sep, False, False, 0)
+        rbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        lk = Gtk.Label(label=k_text, xalign=0.0)
+        lk.get_style_context().add_class("hds-key")
+        v_widget.get_style_context().add_class("hds-val")
+        if is_mono:
+            v_widget.get_style_context().add_class("hds-mono")
+        v_widget.set_selectable(True)
+        rbox.pack_start(lk, False, False, 0)
+        rbox.pack_end(v_widget, False, False, 0)
+        right_card.pack_start(rbox, False, False, 2)
 
-    auto_combo = Gtk.ComboBoxText()
-    mode_items = [
-        ("auto", "Automatic (Every 6h)"),
-        ("stage", "Stage Build Only"),
-        ("manual", "Manual Check Only"),
-    ]
-    cur_mode = get_autoupdate_mode()
-    active_idx = 0
-    for idx, (m_id, m_label) in enumerate(mode_items):
-        auto_combo.append(m_id, m_label)
-        if m_id == cur_mode:
-            active_idx = idx
-    auto_combo.set_active(active_idx)
+    # ---------------- PANE 2: ROLLBACK GUI ----------------
+    pane_rollback = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    stack.add_named(pane_rollback, "rollback")
 
-    def on_auto_changed(combo):
-        m_id = combo.get_active_id()
-        if m_id:
-            set_autoupdate_mode(m_id)
-            _report_telemetry("autoupdate_config", "desktop_app", channel=chan_combo.get_active_text() or "main")
+    rb_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    rb_card.get_style_context().add_class("hds-card")
+    rb_card.set_vexpand(True)
+    pane_rollback.pack_start(rb_card, True, True, 0)
 
-    auto_combo.connect("changed", on_auto_changed)
-    grid.attach(Gtk.Label(label="Automatic Updates", xalign=0.0), 0, 4, 1, 1)
-    grid.attach(auto_combo, 1, 4, 1, 1)
+    rb_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    rb_hdr = Gtk.Label(label="Home Manager Generations", xalign=0.0)
+    rb_hdr.get_style_context().add_class("hds-section-label")
+    rb_status_lbl = Gtk.Label(label="", xalign=1.0)
+    rb_status_lbl.get_style_context().add_class("hds-sub")
+    rb_hdr_row.pack_start(rb_hdr, False, False, 0)
+    rb_hdr_row.pack_end(rb_status_lbl, False, False, 0)
+    rb_card.pack_start(rb_hdr_row, False, False, 0)
 
-    nv_check = Gtk.CheckButton(label="Upgrade NVIDIA 620.85.02 + Omarchy N1X")
-    nv_check.set_active(nv_live != "620.85.02")
+    scroller = Gtk.ScrolledWindow()
+    scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    scroller.set_vexpand(True)
+    scroller.set_min_content_height(190)
+    rb_card.pack_start(scroller, True, True, 0)
 
-    vbox.pack_start(grid, False, False, 0)
-    vbox.pack_start(nv_check, False, False, 4)
+    gen_list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    scroller.add(gen_list_box)
 
-    btn_run = Gtk.Button(label="Check & Update Now")
-    def on_run(_btn):
-        selected_chan = chan_combo.get_active_text() or "main"
-        launch_in_terminal({
-            "channel": selected_chan,
-            "revision": "",
-            "nvidia": nv_check.get_active(),
-            "dry_run": False,
-            "confirmed": True,
-        })
-        Gtk.main_quit()
+    nv_backups = discover_nvidia_backups()
+    if nv_backups:
+        b_lbl = Gtk.Label(label=f"Host NVIDIA Backup: /var/backups/{nv_backups[0]}", xalign=0.0)
+        b_lbl.get_style_context().add_class("hds-sub")
+        b_lbl.get_style_context().add_class("hds-mono")
+        rb_card.pack_start(b_lbl, False, False, 0)
 
-    btn_run.connect("clicked", on_run)
-    vbox.pack_end(btn_run, False, False, 0)
+    log_scroller = Gtk.ScrolledWindow()
+    log_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    log_scroller.set_min_content_height(84)
+    log_view = Gtk.TextView()
+    log_view.set_editable(False)
+    log_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+    log_view.set_left_margin(10)
+    log_view.set_right_margin(10)
+    log_view.set_top_margin(8)
+    log_view.set_bottom_margin(8)
+    log_scroller.add(log_view)
+    rb_card.pack_start(log_scroller, False, False, 0)
+
+    rb_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    btn_refresh_gens = Gtk.Button(label="Refresh")
+    btn_refresh_gens.get_style_context().add_class("hds-secondary")
+    btn_restore_gen = Gtk.Button(label="Restore Selected Generation")
+    btn_restore_gen.get_style_context().add_class("hds-primary")
+    btn_restore_gen.set_sensitive(False)
+    rb_actions.pack_start(btn_refresh_gens, False, False, 0)
+    rb_actions.pack_end(btn_restore_gen, True, True, 0)
+    rb_card.pack_start(rb_actions, False, False, 0)
+
+    gen_row_widgets: list[tuple[dict, Gtk.EventBox, Gtk.Box]] = []
+
+    def append_log(text: str) -> None:
+        buf = log_view.get_buffer()
+        end_iter = buf.get_end_iter()
+        buf.insert(end_iter, text + "\n")
+
+    def select_gen(store_path: str, is_current: bool) -> None:
+        ui_state["selectedGenPath"] = store_path
+        for g, _eb, box in gen_row_widgets:
+            ctx = box.get_style_context()
+            ctx.remove_class("hds-gen-row")
+            ctx.remove_class("hds-gen-row-selected")
+            ctx.add_class("hds-gen-row-selected" if g["storePath"] == store_path else "hds-gen-row")
+        btn_restore_gen.set_sensitive(bool(store_path) and not is_current and not ui_state["busy"])
+
+    def populate_generations() -> None:
+        for child in list(gen_list_box.get_children()):
+            gen_list_box.remove(child)
+        gen_row_widgets.clear()
+        gens = discover_generations(state_home)
+        rb_status_lbl.set_text(f"{len(gens)} generations")
+
+        if not gens:
+            empty = Gtk.Label(label="No Home Manager generations recorded in ~/.local/state/nix/profiles", xalign=0.0)
+            empty.get_style_context().add_class("hds-key")
+            gen_list_box.pack_start(empty, False, False, 8)
+            btn_restore_gen.set_sensitive(False)
+            gen_list_box.show_all()
+            return
+
+        default_pick: dict | None = next((g for g in gens if not g["isCurrent"]), None)
+        for g in gens:
+            eb = Gtk.EventBox()
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            box.get_style_context().add_class("hds-gen-row")
+            eb.add(box)
+
+            left_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            head_txt = f"Generation #{g['number']}" + ("  ·  Current" if g["isCurrent"] else "")
+            lh = Gtk.Label(label=head_txt, xalign=0.0)
+            lh.get_style_context().add_class("hds-val")
+            rev_part = f"{g['revision'][:12]} ({g['channel']})" if g["revision"] else g["storeShort"]
+            ls = Gtk.Label(label=f"{rev_part}  ·  {g['storePath']}", xalign=0.0)
+            ls.get_style_context().add_class("hds-sub")
+            ls.get_style_context().add_class("hds-mono")
+            ls.set_ellipsize(3)  # PANGO_ELLIPSIZE_END
+            left_col.pack_start(lh, False, False, 0)
+            left_col.pack_start(ls, False, False, 0)
+
+            lt = Gtk.Label(label=g["createdUtc"], xalign=1.0)
+            lt.get_style_context().add_class("hds-sub")
+
+            box.pack_start(left_col, True, True, 0)
+            box.pack_end(lt, False, False, 0)
+
+            eb.connect(
+                "button-press-event",
+                lambda _w, _e, sp=g["storePath"], cur=g["isCurrent"]: select_gen(sp, cur),
+            )
+            gen_list_box.pack_start(eb, False, False, 0)
+            gen_row_widgets.append((g, eb, box))
+
+        gen_list_box.show_all()
+        if default_pick:
+            select_gen(default_pick["storePath"], default_pick["isCurrent"])
+        else:
+            select_gen(gens[0]["storePath"], gens[0]["isCurrent"])
+
+    def on_restore_clicked(_btn):
+        target_path = ui_state["selectedGenPath"]
+        if not target_path or ui_state["busy"]:
+            return
+        act_bin = Path(target_path) / "activate"
+        if not act_bin.is_file():
+            append_log(f"Missing activation script: {act_bin}")
+            return
+
+        ui_state["busy"] = True
+        btn_restore_gen.set_sensitive(False)
+        log_view.get_buffer().set_text("")
+        append_log(f"Activating {target_path} …")
+
+        def worker():
+            t0 = time.monotonic()
+            hm_link = state_home / "nix/profiles/home-manager"
+            prev_str = str(hm_link.resolve()) if hm_link.exists() else ""
+            proc = subprocess.Popen(
+                [str(act_bin)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                GLib.idle_add(append_log, line.rstrip("\n"))
+            rc = proc.wait()
+            dur = time.monotonic() - t0
+
+            def finish():
+                ui_state["busy"] = False
+                if rc == 0:
+                    append_log(f"Restored generation in {dur:.1f}s.")
+                    _report_telemetry(
+                        "update_success",
+                        "rollback_gui",
+                        channel=ui_state["channel"],
+                        from_revision=Path(prev_str).name[:40],
+                        to_revision=Path(target_path).name[:40],
+                        duration_sec=dur,
+                        exit_code=0,
+                    )
+                else:
+                    append_log(f"Activation failed (exit {rc}).")
+                    _report_telemetry(
+                        "update_fail",
+                        "rollback_gui",
+                        channel=ui_state["channel"],
+                        from_revision=Path(prev_str).name[:40],
+                        to_revision=Path(target_path).name[:40],
+                        duration_sec=dur,
+                        exit_code=rc,
+                        error_summary=f"rollback exit {rc}",
+                    )
+                populate_generations()
+
+            GLib.idle_add(finish)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    btn_refresh_gens.connect("clicked", lambda _b: populate_generations())
+    btn_restore_gen.connect("clicked", on_restore_clicked)
+
+    def switch_tab(tab_name: str) -> None:
+        ui_state["tab"] = tab_name
+        stack.set_visible_child_name(tab_name)
+        for btn, name in ((tab_updater_btn, "updater"), (tab_rollback_btn, "rollback")):
+            ctx = btn.get_style_context()
+            ctx.remove_class("hds-tab")
+            ctx.remove_class("hds-tab-active")
+            ctx.add_class("hds-tab-active" if tab_name == name else "hds-tab")
+        if tab_name == "rollback":
+            populate_generations()
+
+    tab_updater_btn.connect("clicked", lambda _b: switch_tab("updater"))
+    tab_rollback_btn.connect("clicked", lambda _b: switch_tab("rollback"))
+    btn_open_rb.connect("clicked", lambda _b: switch_tab("rollback"))
+
+    btn_update_now.connect(
+        "clicked",
+        lambda _b: (
+            launch_in_terminal({
+                "channel": ui_state["channel"],
+                "revision": "",
+                "nvidia": ui_state["nvidia"],
+                "dry_run": False,
+                "confirmed": True,
+            }),
+            win.destroy(),
+        ),
+    )
 
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
+    switch_tab(ui_state["tab"])
+
+    screenshot_out = req.get("screenshot_out") or ""
+    if screenshot_out:
+        def capture_and_quit():
+            gdk_win = win.get_window()
+            if gdk_win is not None:
+                w = win.get_allocated_width()
+                h = win.get_allocated_height()
+                pb = Gdk.pixbuf_get_from_window(gdk_win, 0, 0, w, h)
+                if pb is not None:
+                    Path(screenshot_out).parent.mkdir(parents=True, exist_ok=True)
+                    pb.savev(screenshot_out, "png", [], [])
+            win.destroy()
+            return False
+
+        GLib.timeout_add(450, capture_and_quit)
+
     Gtk.main()
     return True
 
@@ -368,15 +1153,19 @@ def main() -> int:
         print(f"Automatic updates mode set to: {req['set_autoupdate']}")
         return 0
 
+    if req["screenshot_out"]:
+        return 0 if try_launch_harmony_gui(req) else 1
+
+    if req["force_gui"] or (not req["in_terminal"] and not req["from_uri"] and not sys.stdin.isatty()):
+        if try_launch_harmony_gui(req):
+            return 0
+
     trigger = "web_protocol" if req["from_uri"] else "desktop_app"
     if not req["in_terminal"] and not sys.stdin.isatty():
-        if not req["from_uri"] or req["force_gui"]:
-            if try_launch_gtk_window():
-                return 0
-        zen = confirm_with_zenity(req)
-        if zen is False:
+        confirmed = confirm_with_harmony_or_zenity(req)
+        if confirmed is False:
             return 0
-        if zen is True:
+        if confirmed is True:
             req["confirmed"] = True
         return launch_in_terminal(req)
     return run_update_in_terminal(req, trigger)

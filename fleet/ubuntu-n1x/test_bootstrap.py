@@ -89,6 +89,18 @@ class UbuntuN1xBootstrapTests(unittest.TestCase):
             self.assertIn(b'data.tar.gz', raw)
             self.assertEqual(len(res.stdout.split()[0]), 64)
 
+            import io
+            import tarfile
+            idx = raw.index(b'data.tar.gz')
+            # Verify data.tar.gz inside .deb contains rollback desktop entry and pin-desktop-links.py
+            ar_hdr_end = idx + 60
+            ar_size = int(raw[idx + 48:idx + 58].decode('ascii').strip())
+            with tarfile.open(fileobj=io.BytesIO(raw[ar_hdr_end:ar_hdr_end + ar_size]), mode='r:gz') as tf:
+                names = set(tf.getnames())
+            self.assertIn('./usr/share/applications/hp-os-n1x-updater.desktop', names)
+            self.assertIn('./usr/share/applications/hp-os-n1x-rollback.desktop', names)
+            self.assertIn('./usr/share/hp-os-n1x/pin-desktop-links.py', names)
+
         agent_out = subprocess.run(
             ['python3', str(HERE / 'deb/hp-os-n1x-agent'), '--once'],
             capture_output=True,
@@ -111,6 +123,64 @@ class UbuntuN1xBootstrapTests(unittest.TestCase):
         req2 = upd_mod.parse_request(['hpos-updater://launch?channel=;rm+-rf+/;&revision=not-a-sha'])
         self.assertEqual(req2['channel'], 'main')
         self.assertEqual(req2['revision'], '')
+
+        # hpos-updater://rollback opens the Rollback GUI tab directly without auto-running an update
+        req_rb = upd_mod.parse_request(['hpos-updater://rollback'])
+        self.assertEqual(req_rb['initial_tab'], 'rollback')
+        self.assertFalse(req_rb['from_uri'])
+
+        css_light = upd_mod.build_harmony_css('light').decode('utf-8')
+        css_dark = upd_mod.build_harmony_css('dark').decode('utf-8')
+        self.assertIn('#0A59F7', css_light)
+        self.assertIn('#F1F3F5', css_light)
+        self.assertIn('#5291FF', css_dark)
+        self.assertIn('#18181A', css_dark)
+        self.assertIn('font-feature-settings: "tnum";', css_light)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = pathlib.Path(tmp) / 'state'
+            profiles = state / 'nix/profiles'
+            profiles.mkdir(parents=True)
+            for num, rev in ((7, 'a' * 40), (8, 'b' * 40)):
+                gdir = pathlib.Path(tmp) / f'gen-{num}'
+                gdir.mkdir()
+                (gdir / 'activate').write_text('#!/bin/sh\nexit 0\n')
+                (gdir / 'activate').chmod(0o755)
+                (profiles / f'home-manager-{num}-link').symlink_to(gdir)
+                rdir = state / f'hp-os-n1x/run-{num}'
+                rdir.mkdir(parents=True)
+                (rdir / 'candidate').symlink_to(gdir)
+                (rdir / 'source-revision').write_text(rev + '\n')
+                (rdir / 'release-channel').write_text('main\n')
+            (profiles / 'home-manager').symlink_to(pathlib.Path(tmp) / 'gen-8')
+            gens = upd_mod.discover_generations(state)
+            self.assertEqual([g['number'] for g in gens], [8, 7])
+            self.assertTrue(gens[0]['isCurrent'])
+            self.assertFalse(gens[1]['isCurrent'])
+            self.assertEqual(gens[1]['revision'], 'a' * 40)
+
+            # Verify pin-desktop-links.py pins dock icon and writes executable ~/Desktop/*.desktop links
+            pin_spec = importlib.util.spec_from_file_location('pin_links', HERE / 'pin-desktop-links.py')
+            pin_mod = importlib.util.module_from_spec(pin_spec)
+            pin_spec.loader.exec_module(pin_mod)
+            fake_home = pathlib.Path(tmp) / 'home'
+            hpos_cfg = fake_home / '.config/hp-os/config.json'
+            hpos_cfg.parent.mkdir(parents=True)
+            hpos_cfg.write_text(json.dumps({
+                'dock': {
+                    'pinnedApps': ['com.system76.CosmicFiles', 'hp-os-settings'],
+                    'ignoredAppRegexes': ['hp-os-n1x-updater'],
+                }
+            }))
+            self.assertTrue(pin_mod.reconcile_hpos_dock(hpos_cfg))
+            updated_cfg = json.loads(hpos_cfg.read_text())
+            self.assertIn('hp-os-n1x-updater', updated_cfg['dock']['pinnedApps'])
+            self.assertEqual(updated_cfg['dock']['ignoredAppRegexes'], [])
+            shortcuts = pin_mod.install_desktop_shortcuts(fake_home, '/usr/bin/hp-os-n1x-updater')
+            self.assertEqual(len(shortcuts), 3)
+            self.assertTrue((fake_home / 'Desktop/hp-os-n1x-updater.desktop').is_file())
+            self.assertTrue((fake_home / 'Desktop/hp-os-n1x-rollback.desktop').is_file())
+            self.assertIn('--rollback-gui', (fake_home / 'Desktop/hp-os-n1x-rollback.desktop').read_text())
 
         html = (HERE / 'web/index.html').read_text()
         self.assertIn('harmonyos7-tokens.css', html)

@@ -250,6 +250,7 @@
           ./goran/remote-access/simon.nix
           ./goran/installer/simon-apps.nix
           ./goran/installer/simon-update.nix
+          ./fleet/ubuntu-n1x/home.nix
           ./goran/desktop/cosmic-niri.nix
           ./goran/desktop/hp-os.nix
           ./goran/desktop/search-iq.nix

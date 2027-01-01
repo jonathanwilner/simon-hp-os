@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=HP-OS Rollback
+Comment=Restore a previous Home Manager desktop generation
+Exec=/usr/bin/hp-os-n1x-updater --rollback-gui
+Icon=edit-undo
+Terminal=false
+Categories=System;Settings;PackageManager;
+StartupNotify=true
