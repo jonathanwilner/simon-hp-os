@@ -48,7 +48,7 @@
 
   function syncActionLinks() {
     const uri = buildProtocolUri();
-    const debUrl = (state.release && state.release.debUrl) || "./hp-os-n1x-updater_2027.01.01-1_arm64.deb";
+    const debUrl = (state.release && state.release.debUrl) || "/downloads/hp-os-n1x-updater_2027.01.01-1_arm64.deb";
     if (state.agentPresent) {
       primaryBtn.href = uri;
       primaryBtn.removeAttribute("download");
@@ -111,7 +111,7 @@
 
   async function loadReleaseMetadata() {
     try {
-      const resp = await fetch("./release.json", { cache: "no-store" });
+      const resp = await fetch("/api/release", { cache: "no-store" });
       if (!resp.ok) return;
       const data = await resp.json();
       state.release = data;

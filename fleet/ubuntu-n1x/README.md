@@ -4,8 +4,8 @@
 
 ## Browser Update Without `curl`
 
-1. Open **https://jonathanwilner.github.io/simon-hp-os/** in Chrome or Firefox on Ubuntu 26.04 ARM64.
-2. Click **Download Installer (.deb)** (`https://jonathanwilner.github.io/simon-hp-os/hp-os-n1x-updater_2027.01.01-1_arm64.deb`) and open `hp-os-n1x-updater_2027.01.01-1_arm64.deb` in Ubuntu App Center (or run `sudo apt install ~/Downloads/hp-os-n1x-updater_2027.01.01-1_arm64.deb` once).
+1. Open **https://gmtupdates.hpconsumertests.com/** in Chrome or Firefox on Ubuntu 26.04 ARM64 and sign in with HP SSO or the access password.
+2. Click **Download Installer (.deb)** (`https://gmtupdates.hpconsumertests.com/downloads/hp-os-n1x-updater_2027.01.01-1_arm64.deb`) and open `hp-os-n1x-updater_2027.01.01-1_arm64.deb` in Ubuntu App Center (or run `sudo apt install ~/Downloads/hp-os-n1x-updater_2027.01.01-1_arm64.deb` once).
    - Installs **HP-OS N1X Updater** in the Ubuntu desktop app grid.
    - Registers the `hpos-updater://` protocol handler with an explicit local confirmation dialog (`zenity` or terminal `Proceed? [y/N]`) so no website can execute an unattended update.
    - Starts `hp-os-n1x-agent.service` on `127.0.0.1:47831` (`GET /v1/status`, read-only) so the browser displays live kernel, NVIDIA driver, and UEFI Secure Boot telemetry.

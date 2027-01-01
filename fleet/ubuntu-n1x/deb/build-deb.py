@@ -109,7 +109,7 @@ def build_deb(out_path: Path) -> str:
         "Recommends: zenity, mokutil, xdg-utils, desktop-file-utils\n"
         f"Installed-Size: {installed_kib}\n"
         "Maintainer: Jonathan Wilner <jonathan@teamwilner.com>\n"
-        "Homepage: https://jonathanwilner.github.io/simon-hp-os/\n"
+        "Homepage: https://gmtupdates.hpconsumertests.com/\n"
         "Description: Zero-curl desktop and browser updater for HP-OS on NVIDIA N1X\n"
         " Installs the HP-OS N1X desktop updater, hpos-updater:// protocol handler\n"
         " with local confirmation prompt, and read-only localhost status agent.\n"

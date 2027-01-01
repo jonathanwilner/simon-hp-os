@@ -12,9 +12,9 @@
   "openKernelModulesTag": "620.85.02",
   "prebuiltModulesUrl": "https://files.thewilners.com/s/hp-os-n1x-nvidia-620",
   "prebuiltModulesSha256": "d82c2a4eeb2beae2c57fb3458db96834e1d5cbdc93ef29bf97f20bdf6bb5d28f",
-  "updaterDebUrl": "https://jonathanwilner.github.io/simon-hp-os/hp-os-n1x-updater_2027.01.01-1_arm64.deb",
+  "updaterDebUrl": "https://gmtupdates.hpconsumertests.com/downloads/hp-os-n1x-updater_2027.01.01-1_arm64.deb",
   "updaterZipUrl": "https://files.thewilners.com/s/hp-os",
-  "webAppUrl": "https://jonathanwilner.github.io/simon-hp-os/",
+  "webAppUrl": "https://gmtupdates.hpconsumertests.com/",
   "supportedKernels": [
     "7.0.14-2020-n1x-hibernate",
     "7.0.14-2020-n1x-audio"

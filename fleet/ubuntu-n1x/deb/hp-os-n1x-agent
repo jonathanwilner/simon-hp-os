@@ -18,7 +18,7 @@ BIND_HOST = "127.0.0.1"
 BIND_PORT = 47831
 TARGET_NVIDIA = "620.85.02"
 ALLOWED_ORIGIN_RE = re.compile(
-    r"^(https://jonathanwilner\.github\.io|https://files\.thewilners\.com|http://127\.0\.0\.1(?::\d+)?|http://localhost(?::\d+)?)$"
+    r"^(https://gmtupdates\.hpconsumertests\.com|https://files\.thewilners\.com|http://127\.0\.0\.1(?::\d+)?|http://localhost(?::\d+)?)$"
 )
 
 

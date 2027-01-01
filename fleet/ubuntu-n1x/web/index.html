@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HP-OS N1X Updater</title>
-  <link rel="stylesheet" href="./harmonyos7-tokens.css">
-  <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="/static/harmonyos7-tokens.css">
+  <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="hds-canvas">
   <main class="app-shell">
@@ -14,6 +14,7 @@
       <div class="topbar-actions">
         <button id="theme-toggle" type="button" class="nav-btn hds-light-follow hds-specular-rim">Dark</button>
         <a href="https://github.com/jonathanwilner/simon-hp-os" target="_blank" rel="noopener noreferrer" class="nav-btn hds-light-follow hds-specular-rim">GitHub</a>
+        <a href="/logout" class="nav-btn hds-light-follow hds-specular-rim">Sign Out</a>
       </div>
     </header>
 
@@ -39,7 +40,7 @@
         </div>
 
         <div class="primary-actions">
-          <a id="btn-primary" href="./hp-os-n1x-updater_2027.01.01-1_arm64.deb" download="hp-os-n1x-updater_2027.01.01-1_arm64.deb" class="btn-primary hds-light-follow hds-specular-rim">Download Installer (.deb)</a>
+          <a id="btn-primary" href="/downloads/hp-os-n1x-updater_2027.01.01-1_arm64.deb" download="hp-os-n1x-updater_2027.01.01-1_arm64.deb" class="btn-primary hds-light-follow hds-specular-rim">Download Installer (.deb)</a>
           <div class="secondary-grid">
             <a id="btn-secondary-launch" href="hpos-updater://launch?channel=main&amp;nvidia=1&amp;dry_run=0" class="btn-secondary hds-light-follow hds-specular-rim">Launch Updater</a>
             <a id="btn-zip" href="https://files.thewilners.com/s/hp-os" class="btn-secondary hds-light-follow hds-specular-rim">Updater (.zip)</a>
@@ -89,11 +90,11 @@
           </div>
           <div class="kv-row">
             <span class="kv-key">Installer (.deb) SHA-256</span>
-            <button id="hash-deb" type="button" class="copy-hash hds-tabular" data-full="88f425a3c4eb481d6e4c809b4c45fbd0e2c77c5e554a6b73213b22aa75c4d2e9">88f425a3c4eb…d2e9</button>
+            <button id="hash-deb" type="button" class="copy-hash hds-tabular" data-full="bfaab8b5d82c21fea1b74f91fee1b9cf2b2d0afafcb686863fcff7557d501cd0">bfaab8b5d82c…1cd0</button>
           </div>
           <div class="kv-row">
             <span class="kv-key">Updater (.zip) SHA-256</span>
-            <button id="hash-zip" type="button" class="copy-hash hds-tabular" data-full="2b6147aee5ff55837abf386fee2b6808442f055f020792e67ca93218ca6cf954">2b6147aee5ff…f954</button>
+            <button id="hash-zip" type="button" class="copy-hash hds-tabular" data-full="1dfc6c7c833f15f14be1d6ab4c16692b836070565160858fde607bb01721d7ad">1dfc6c7c833f…d7ad</button>
           </div>
           <div class="kv-row">
             <span class="kv-key">Modules (.zip) SHA-256</span>
@@ -104,7 +105,7 @@
     </section>
   </main>
 
-  <script src="./harmonyos7-light-sense.js"></script>
-  <script src="./app.js"></script>
+  <script src="/static/harmonyos7-light-sense.js"></script>
+  <script src="/static/app.js"></script>
 </body>
 </html>
