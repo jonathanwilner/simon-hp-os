@@ -156,8 +156,9 @@ index 1d230fe..a4a5b65 100644
                              font.pixelSize: IrisStyle.typeLabel
                              wrapMode: Text.Wrap
 -                            maximumLineCount: banner.hovered ? 8 : 2
-+                            maximumLineCount: root.hposFamily ? (banner.hovered ? 5 : 3) : (banner.hovered ? 8 : 2)
-                             elide: Text.ElideRight
+-                            elide: Text.ElideRight
++                            maximumLineCount: root.hposFamily ? 24 : (banner.hovered ? 8 : 2)
++                            elide: root.hposFamily ? Text.ElideNone : Text.ElideRight
                          }
                          IrisText {
 @@ -356,7 +371,7 @@ Item {
@@ -288,8 +289,9 @@ index e49e6a1..0b84ac6 100644
                                  font.pixelSize: banner.callStyle ? IrisStyle.typeMeta : IrisStyle.typeLabel
                                  wrapMode: Text.Wrap
 -                                maximumLineCount: banner.hovered || banner.replying ? 8 : banner.callStyle ? 1 : 2
-+                                maximumLineCount: root.hposFamily ? (banner.hovered || banner.replying ? 5 : 3) : (banner.hovered || banner.replying ? 8 : banner.callStyle ? 1 : 2)
-                                 elide: Text.ElideRight
+-                                elide: Text.ElideRight
++                                maximumLineCount: root.hposFamily ? (banner.callStyle ? 1 : 24) : (banner.hovered || banner.replying ? 8 : banner.callStyle ? 1 : 2)
++                                elide: root.hposFamily && !banner.callStyle ? Text.ElideNone : Text.ElideRight
                              }
                          }
 @@ -512,7 +521,7 @@ PanelWindow {

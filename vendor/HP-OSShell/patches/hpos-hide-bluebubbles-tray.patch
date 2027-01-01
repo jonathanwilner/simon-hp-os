@@ -2,14 +2,15 @@ diff --git a/modules/ii/bar/SysTray.qml b/modules/ii/bar/SysTray.qml
 index cf5f150..62f2341 100644
 --- a/modules/ii/bar/SysTray.qml
 +++ b/modules/ii/bar/SysTray.qml
-@@ -47,8 +47,14 @@ Item {
+@@ -47,8 +47,15 @@ Item {
      property bool smartTray: Config.options.material.bar.tray.filterPassive
      
      // Filter out invalid items (null or missing id)
++    // Keep tray filtering hook available across all surfaces; BlueBubbles stays
++    // visible in the shared tray section alongside OST and other tray apps.
 +    function isHiddenTrayItem(item) {
-+        if (!item) return true;
-+        const haystack = `${item.id || ""} ${item.title || ""} ${item.tooltipTitle || ""} ${item.icon || ""}`.toLowerCase();
-+        return haystack.indexOf("bluebubbles") !== -1;
++        void item;
++        return false;
 +    }
 +
      function isValidItem(item) {
@@ -183,14 +184,15 @@ diff --git a/services/TrayService.qml b/services/TrayService.qml
 index a7a9595..d0fb997 100644
 --- a/services/TrayService.qml
 +++ b/services/TrayService.qml
-@@ -168,8 +168,14 @@ Singleton {
+@@ -168,8 +168,15 @@ Singleton {
      }
      
      // Filter out invalid items (null or missing id)
++    // Keep tray filtering hook available across all surfaces; BlueBubbles stays
++    // visible in the shared tray section alongside OST and other tray apps.
 +    function isHiddenTrayItem(item) {
-+        if (!item) return true;
-+        const haystack = `${item.id || ""} ${item.title || ""} ${item.tooltipTitle || ""} ${item.icon || ""}`.toLowerCase();
-+        return haystack.indexOf("bluebubbles") !== -1;
++        void item;
++        return false;
 +    }
 +
      function isValidItem(item) {

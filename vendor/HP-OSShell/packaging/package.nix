@@ -42,7 +42,7 @@ let
       cp ${assistantArtwork} assets/larp/hp-os.png
       cp ${wallpaper} assets/hpos-wallpaper.png
       chmod -R u+w modules/hpos
-      # Regression guard: keep BlueBubbles hidden across all HP-OS tray surfaces.
+      # Regression guard: keep shared TrayService filtering hook across all HP-OS tray surfaces.
       grep -q "function isHiddenTrayItem" services/TrayService.qml
       for f in \
         modules/ii/barM3/BarContent.qml \
