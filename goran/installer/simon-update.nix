@@ -50,7 +50,7 @@ in {
     if [ -z "''${DRY_RUN_CMD:-}" ]; then
       branding_state="''${XDG_STATE_HOME:-${config.home.homeDirectory}/.local/state}/simon-desktop-update"
       mkdir -p "$branding_state"
-      if /usr/bin/sudo /usr/bin/bash ${../../fleet/ubuntu-branding}/refresh-managed.sh simon; then
+      if /usr/bin/sudo /usr/bin/bash ${../../fleet/ubuntu-branding}/refresh-managed.sh ${lib.escapeShellArg config.home.username}; then
         rm -f "$branding_state/branding-pending"
       else
         printf '%s\n' 'Boot/login setup is incomplete. Check the update log, resolve its preflight, and run Update Applications again.' > "$branding_state/branding-pending"

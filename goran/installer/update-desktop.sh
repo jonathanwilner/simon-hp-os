@@ -4,7 +4,8 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: simon-desktop-update [--checkout PATH] [--build-only] [--no-pull] [--development] [--attach]
+Usage: simon-desktop-update [--checkout PATH] [--branch BRANCH] [--upgrade-nvidia]
+                            [--build-only] [--no-pull] [--development] [--attach]
        simon-desktop-update --status | --status-window
 
 Merge the tested fleet-stable release with preserved local changes, build in nom-tmux,
@@ -52,13 +53,16 @@ build_only=false
 pull=true
 worker=false
 attach=false
+upgrade_nvidia=false
 channel=fleet-stable
 status_mode=
 resume_run=
 while (($#)); do
   case "$1" in
     --checkout) (($# >= 2)) || fail '--checkout requires a path'; checkout="$2"; shift 2 ;;
+    --branch) (($# >= 2)) || fail '--branch requires a branch name'; channel="$2"; shift 2 ;;
     --development) channel=main; shift ;;
+    --upgrade-nvidia) upgrade_nvidia=true; shift ;;
     --build-only) build_only=true; shift ;;
     --no-pull) pull=false; shift ;;
     --worker) worker=true; shift ;;
@@ -86,14 +90,27 @@ if [[ "$build_only" == false ]]; then
   # shellcheck disable=SC1091
   source /etc/os-release
   [[ "$ID" == ubuntu && "$VERSION_ID" == 26.04 ]] || fail 'This profile requires Ubuntu 26.04'
-  [[ $(cat /sys/module/nvidia/version) == 615.78.08 ]] || fail 'Running NVIDIA driver must be 615.78.08'
+  if [[ "$upgrade_nvidia" == true && "$worker" == false ]]; then
+    [[ -f "$checkout/fleet/ubuntu-n1x/update-nvidia-driver.sh" ]] \
+      || fail 'Checkout lacks fleet/ubuntu-n1x/update-nvidia-driver.sh; run with --development first'
+    sudo bash "$checkout/fleet/ubuntu-n1x/update-nvidia-driver.sh"
+  fi
+  disk_nv="$(modinfo -k "$(uname -r)" -F version nvidia 2>/dev/null || true)"
+  live_nv="$(cat /sys/module/nvidia/version 2>/dev/null || true)"
+  effective_nv="${disk_nv:-$live_nv}"
+  [[ "$effective_nv" == 620.85.02 || "$effective_nv" == 615.78.08 ]] \
+    || fail "Unsupported NVIDIA driver '${effective_nv:-missing}' (expected 620.85.02 or 615.78.08; pass --upgrade-nvidia)"
   [[ -r /usr/lib/aarch64-linux-gnu/libpam.so.0 ]] || fail 'Ubuntu native PAM is unavailable'
 fi
 if [[ "$worker" == false ]]; then
   args=(--worker --checkout "$checkout")
   [[ "$build_only" == false ]] || args+=(--build-only)
   [[ "$pull" == true ]] || args+=(--no-pull)
-  [[ "$channel" == fleet-stable ]] || args+=(--development)
+  if [[ "$channel" == main ]]; then
+    args+=(--development)
+  elif [[ "$channel" != fleet-stable ]]; then
+    args+=(--branch "$channel")
+  fi
   if command -v nom-tmux >/dev/null; then
     tracker=$(command -v nom-tmux)
   else
@@ -133,7 +150,11 @@ if [[ "$pull" == true && -z "$resume_run" ]]; then
   # Descriptor 9 retains the update lock across exec; the record is reused.
   args=(--worker --checkout "$checkout" --resume-run "$run_dir")
   [[ "$build_only" == false ]] || args+=(--build-only)
-  [[ "$channel" == fleet-stable ]] || args+=(--development)
+  if [[ "$channel" == main ]]; then
+    args+=(--development)
+  elif [[ "$channel" != fleet-stable ]]; then
+    args+=(--branch "$channel")
+  fi
   export HP_OS_FLEET_STATUS="$checkout/fleet/release/status.py"
   exec bash "$checkout/goran/installer/update-desktop.sh" "${args[@]}"
 fi
@@ -146,7 +167,16 @@ source "$checkout/goran/installer/desktop-update-guards.sh"
 printf '%s\n' "$revision" > "$run_dir/source-revision"
 # The public bootstrap and installed updater share this gate. It rejects
 # NVIDIA-dependent closures away from Goran before any build can start.
-python3 "$checkout/fleet/release/client_build.py" .#homeConfigurations.simon-daytona.activationPackage \
+target_attr="simon-daytona"
+if [[ "$build_only" == false ]]; then
+  disk_nv="$(modinfo -k "$(uname -r)" -F version nvidia 2>/dev/null || true)"
+  live_nv="$(cat /sys/module/nvidia/version 2>/dev/null || true)"
+  if [[ "${disk_nv:-$live_nv}" == 615.78.08 ]]; then
+    target_attr="simon-daytona-615"
+    echo "NOTE: Host is still on NVIDIA 615.78.08; building legacy $target_attr. Run with --upgrade-nvidia to move to 620.85.02."
+  fi
+fi
+python3 "$checkout/fleet/release/client_build.py" ".#homeConfigurations.${target_attr}.activationPackage" \
   --out-link "$run_dir/candidate"
 candidate=$(readlink -f "$run_dir/candidate")
 [[ -x "$candidate/activate" ]] || fail 'Built output has no Home Manager activation script'
@@ -165,6 +195,9 @@ python3 "$checkout/goran/installer/snapshot-managed-files.py" "$HOME" "$candidat
 require_stable_checkout "$revision" || exit 1
 export HOME_MANAGER_BACKUP_EXT="simon-update-$stamp"
 activate_with_rollback "$candidate" "$profile" "$previous" || exit $?
+if [[ -x "$candidate/home-path/bin/non-nixos-gpu-setup" ]]; then
+  /usr/bin/sudo "$candidate/home-path/bin/non-nixos-gpu-setup"
+fi
 # Keep privileged boot/login assets aligned with the newly activated fleet source.
 # The tracked worker must report incomplete setup instead of claiming full refresh.
 if ! /usr/bin/sudo bash "$checkout/fleet/ubuntu-branding/refresh-managed.sh" simon; then

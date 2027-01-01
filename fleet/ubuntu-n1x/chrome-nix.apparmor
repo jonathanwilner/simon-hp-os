@@ -1,0 +1,7 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+profile chrome-nix /nix/store/*-google-chrome-*/share/google/chrome*/google-chrome* flags=(unconfined) {
+  userns,
+  include if exists <local/chrome>
+}

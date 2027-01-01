@@ -59,6 +59,11 @@
         };
       in { type = "app"; program = "${updater}/bin/update-chrome-channels"; };
       lib.dmsAudioControlsPatch = ./fleet/dms-audio-controls/patch.py;
+      lib.ubuntuN1xSpecialArgs = {
+        owlySource = owly;
+        inherit hp-os dank-material-shell dms-plugin-registry xwayland-satellite;
+        n1xPersonalServices = false;
+      };
       overlays.ghostty = final: prev: let
         baseGhostty = ghostty-upstream.packages.${prev.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ nixpkgs.lib.optionals prev.stdenv.hostPlatform.isAarch64 [
@@ -235,19 +240,11 @@
       packages.x86_64-linux.hp-os-media-key = let p = import nixpkgs { system = "x86_64-linux"; }; in p.callPackage ./fleet/media-key-package.nix {};
       packages.aarch64-linux.hp-os-media-key = pkgs.callPackage ./fleet/media-key-package.nix {};
       packages.aarch64-linux.foundation-sunshine = import ./goran/remote-access/pkgs/foundation-sunshine.nix { inherit pkgs; };
-      homeConfigurations.simon-daytona = home-manager.lib.homeManagerConfiguration {
-        inherit pkgs;
-        extraSpecialArgs = {
-          owlySource = owly;
-          inherit hp-os dank-material-shell dms-plugin-registry xwayland-satellite;
-          n1xPersonalServices = false;
-        };
-        modules = [
-          ./fleet/home.nix
-          self.homeModules.debugTools
+      homeModules.ubuntuN1x = { pkgs, lib, ... }: {
+        imports = [
+          self.homeModules.fleetApps
           {
-            programs.hp-os-fleet.release.revision = self.rev or "unknown";
-            programs.fleet-debug-tools.enable = true;
+            programs.fleet-debug-tools.enable = lib.mkDefault true;
           }
           ./goran/installer/simon-home.nix
           ./goran/remote-access/simon.nix
@@ -263,6 +260,26 @@
           ./goran/desktop/hp-os-theme.nix
           ./goran/desktop/apps.nix
           ./goran/headphones/home.nix
+        ];
+      };
+      homeConfigurations.simon-daytona = home-manager.lib.homeManagerConfiguration {
+        inherit pkgs;
+        extraSpecialArgs = self.lib.ubuntuN1xSpecialArgs;
+        modules = [
+          self.homeModules.ubuntuN1x
+        ];
+      };
+      homeConfigurations.simon-daytona-615 = home-manager.lib.homeManagerConfiguration {
+        inherit pkgs;
+        extraSpecialArgs = self.lib.ubuntuN1xSpecialArgs;
+        modules = [
+          self.homeModules.ubuntuN1x
+          {
+            targets.genericLinux.gpu.nvidia = {
+              version = "615.78.08";
+              sha256 = "sha256-UHYBE1AYHoGgMfD9AS/jX+S+N8eCDWUft6qolK9Eejc=";
+            };
+          }
         ];
       };
     };

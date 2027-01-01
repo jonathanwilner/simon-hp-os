@@ -1,0 +1,19 @@
+{
+  "version": "620.85.02",
+  "ubuntuPackageSeries": "620",
+  "ubuntuVersionPrefix": "620.85.02-",
+  "aarch64RunUrl": "https://download.nvidia.com/XFree86/Linux-aarch64/620.85.02/NVIDIA-Linux-aarch64-620.85.02.run",
+  "aarch64RunSha256": "sha256-h30YwEDEoCJG7wpY3zQ9xgajWTrbn8NCvEnm/Tb4vfI=",
+  "openKernelModulesRepo": "https://github.com/NVIDIA/open-gpu-kernel-modules.git",
+  "openKernelModulesTag": "620.85.02",
+  "prebuiltModulesUrl": "https://files.thewilners.com/s/hp-os-n1x-nvidia-620",
+  "prebuiltModulesSha256": "d82c2a4eeb2beae2c57fb3458db96834e1d5cbdc93ef29bf97f20bdf6bb5d28f",
+  "supportedKernels": [
+    "7.0.14-2020-n1x-hibernate",
+    "7.0.14-2020-n1x-audio"
+  ],
+  "supportedDrivers": {
+    "620.85.02": "sha256-h30YwEDEoCJG7wpY3zQ9xgajWTrbn8NCvEnm/Tb4vfI=",
+    "615.78.08": "sha256-UHYBE1AYHoGgMfD9AS/jX+S+N8eCDWUft6qolK9Eejc="
+  }
+}

@@ -11,13 +11,17 @@ This is a modified downstream integration, with its own HP-OS configuration.
 
 For the touch update, local merges and native flake integration, use the
 [Simon touch update guide](goran/installer/SIMON-TOUCH-UPDATE.md).
+For any HP OmniBook Ultra 16 / NVIDIA RTX Spark N1X machine (including upgrading
+to **NVIDIA 620.85.02** with Omarchy N1X suspend/OLED/USB4 patches and unified-memory
+pool return), see the [Ubuntu N1X desktop & driver guide](fleet/ubuntu-n1x/README.md).
 
-Use the existing Simon Ubuntu installation with NVIDIA driver **615.78.08**,
-Nix, Git, Python and tmux. Run these commands as `simon`, without sudo:
+Use an existing Ubuntu 26.04 ARM64 N1X installation (NVIDIA **620.85.02** or **615.78.08**),
+Nix, Git, Python and tmux. Run these commands from your desktop login, without sudo:
 
 Download the updater and its instructions from **https://files.thewilners.com/s/hp-os**.
 Extract the ZIP, open a terminal in the extracted `simon-hp-os-updater` folder,
-and run `bash update-hp-os.sh --attach`.
+and run `bash update-hp-os.sh --attach` (or `bash update-hp-os.sh --development --upgrade-nvidia --attach`
+to also upgrade the host NVIDIA driver + open kernel modules to **620.85.02**).
 
 See the [step-by-step guide](goran/installer/SIMON-QUICK-START.md) for preserving
 local changes, conflict recovery and verification.

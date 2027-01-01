@@ -5,9 +5,12 @@ fail() { printf 'update-hp-os: %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
 Usage: bash update-hp-os.sh [--checkout PATH] [--from LEGACY] [--legacy-base REV]
+                          [--branch BRANCH] [--upgrade-nvidia]
                           [--build-only] [--development] [--attach | --no-attach]
 Clone the public HP-OS configuration, preserve local configuration changes, and
-run its desktop updater. The existing Ubuntu installation stays in place.
+run its desktop updater (or the portable N1X bootstrap for non-simon accounts).
+--upgrade-nvidia upgrades Ubuntu userspace + patched open kernel modules to
+NVIDIA 620.85.02 with Omarchy N1X suspend/OLED/USB4 patches and unified-memory fix.
 --from selects the old checkout. Otherwise ~/src/nixos-amd is detected only
 when it contains the Simon profile. --legacy-base identifies its clean baseline.
 --development explicitly selects unpromoted main; the default is fleet-stable.
@@ -19,14 +22,16 @@ legacy=
 base=
 build_only=false
 attach=false
+upgrade_nvidia=false
 channel=fleet-stable
 while (($#)); do
   case "$1" in
-    --checkout|--from|--legacy-base)
+    --checkout|--from|--legacy-base|--branch)
       (($# >= 2)) && [[ -n "$2" ]] || fail "$1 requires a value"
-      case "$1" in --checkout) checkout=$2;; --from) legacy=$2;; --legacy-base) base=$2;; esac
+      case "$1" in --checkout) checkout=$2;; --from) legacy=$2;; --legacy-base) base=$2;; --branch) channel=$2;; esac
       shift 2 ;;
     --development) channel=main; shift ;;
+    --upgrade-nvidia) upgrade_nvidia=true; shift ;;
     --build-only) build_only=true; shift ;;
     --attach) attach=true; shift ;;
     --no-attach) attach=false; shift ;;
@@ -34,7 +39,24 @@ while (($#)); do
     *) fail "Unknown argument: $1 (use --help)" ;;
   esac
 done
-[[ ${EUID:-$(id -u)} -ne 0 ]] || fail 'Run from Simon’s own login, without sudo'
+[[ ${EUID:-$(id -u)} -ne 0 ]] || fail 'Run from your normal desktop login, without sudo'
+if [[ $(id -un) != simon && "$build_only" == false && -z "$legacy" ]]; then
+  # Portable path for any other Ubuntu 26.04 ARM64 NVIDIA N1X user account.
+  public_url=https://github.com/jonathanwilner/simon-hp-os.git
+  boot_channel="$channel"
+  [[ "$boot_channel" != fleet-stable ]] || boot_channel=main
+  if [[ ! -e "$checkout" ]]; then
+    mkdir -p -- "$(dirname -- "$checkout")"
+    git clone --branch "$boot_channel" -- "$public_url" "$checkout"
+  else
+    git -C "$checkout" fetch origin "refs/heads/$boot_channel"
+    git -C "$checkout" checkout -B "$boot_channel" FETCH_HEAD
+  fi
+  n1x_args=(--channel "$boot_channel")
+  [[ "$upgrade_nvidia" == false ]] || n1x_args+=(--upgrade-nvidia)
+  [[ "$attach" == false ]] || n1x_args+=(--attach)
+  exec bash "$checkout/fleet/ubuntu-n1x/bootstrap.sh" "${n1x_args[@]}"
+fi
 for command in git python3 tmux realpath flock; do
   command -v "$command" >/dev/null || fail "Required command missing: $command. Use the existing Simon Ubuntu installation."
 done
@@ -97,7 +119,12 @@ if [[ -n "$legacy" ]]; then
   python3 "$helper" "${args[@]}"
 fi
 args=(--checkout "$checkout")
-[[ "$channel" == fleet-stable ]] || args+=(--development)
+if [[ "$channel" == main ]]; then
+  args+=(--development)
+elif [[ "$channel" != fleet-stable ]]; then
+  args+=(--branch "$channel")
+fi
+[[ "$upgrade_nvidia" == false ]] || args+=(--upgrade-nvidia)
 [[ "$build_only" == false ]] || args+=(--build-only)
 [[ "$attach" == false ]] || args+=(--attach)
 flock -u 9

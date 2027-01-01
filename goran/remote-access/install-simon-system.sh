@@ -5,9 +5,10 @@ set -euo pipefail
 [[ $(uname -m) == aarch64 ]] || { echo 'ARM64 is required' >&2; exit 2; }
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 26.04 ]] || { echo 'Ubuntu 26.04 is required' >&2; exit 2; }
-user=simon
+user="${SUDO_USER:-simon}"
+[[ "$user" != root && "$user" =~ ^[a-z_][a-z0-9_-]*$ ]] || exit 2
 home=$(getent passwd "$user" | cut -d: -f6)
-[[ $home == /home/simon ]] || exit 2
+[[ -n "$home" && -d "$home" ]] || exit 2
 # Initial setup and regular updates consume the same shared fleet branding.
 source_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 branding_helper=${1:-$source_dir/../../fleet/ubuntu-branding/refresh-managed.sh}

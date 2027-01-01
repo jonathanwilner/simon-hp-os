@@ -2,9 +2,9 @@
 {
   # Independent account. Reuse the desktop modules, without importing the
   # Jonathan mail, age, pairing, proxy or browser-account modules.
-  home.username = "simon";
-  home.homeDirectory = "/home/simon";
-  home.stateVersion = "26.05";
+  home.username = lib.mkDefault "simon";
+  home.homeDirectory = lib.mkDefault "/home/simon";
+  home.stateVersion = lib.mkDefault "26.05";
   programs.home-manager.enable = true;
   programs.goran-hp-os.enable = true;
 
@@ -12,8 +12,8 @@
     enable = true;
     nvidia = {
       enable = true;
-      version = "615.78.08";
-      sha256 = "sha256-UHYBE1AYHoGgMfD9AS/jX+S+N8eCDWUft6qolK9Eejc=";
+      version = lib.mkDefault "620.85.02";
+      sha256 = lib.mkDefault "sha256-h30YwEDEoCJG7wpY3zQ9xgajWTrbn8NCvEnm/Tb4vfI=";
     };
   };
   home.packages = [
