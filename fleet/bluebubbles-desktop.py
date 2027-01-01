@@ -7,6 +7,11 @@ import tempfile
 
 
 REQUIRED_PREFS = {
+    "desktopNotifications": True,
+    "notifyOnChatList": True,
+    "hideTextPreviews": False,
+    "hideMessageContent": False,
+    "redactedMode": False,
     "flutter.closeToTray": False,
     "flutter.minimizeToTray": False,
     "flutter.desktopNotifications": True,
