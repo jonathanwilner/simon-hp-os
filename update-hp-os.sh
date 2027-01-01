@@ -40,7 +40,7 @@ while (($#)); do
   esac
 done
 [[ ${EUID:-$(id -u)} -ne 0 ]] || fail 'Run from your normal desktop login, without sudo'
-if [[ $(id -un) != simon && "$build_only" == false && -z "$legacy" ]]; then
+if [[ $(id -un) != simon && -z "$legacy" ]]; then
   # Portable path for any other Ubuntu 26.04 ARM64 NVIDIA N1X user account.
   public_url=https://github.com/jonathanwilner/simon-hp-os.git
   boot_channel="$channel"
@@ -54,6 +54,7 @@ if [[ $(id -un) != simon && "$build_only" == false && -z "$legacy" ]]; then
   fi
   n1x_args=(--channel "$boot_channel")
   [[ "$upgrade_nvidia" == false ]] || n1x_args+=(--upgrade-nvidia)
+  [[ "$build_only" == false ]] || n1x_args+=(--build-only)
   [[ "$attach" == false ]] || n1x_args+=(--attach)
   exec bash "$checkout/fleet/ubuntu-n1x/bootstrap.sh" "${n1x_args[@]}"
 fi
