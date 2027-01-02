@@ -1,3 +1,107 @@
+@font-face {
+  font-family: "HarmonyOS Sans";
+  src: url("/static/fonts/HarmonyOS_Sans.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GMT-OS Silver";
+  src: url("/static/fonts/GMTOSSilver-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GMT-OS Silver";
+  src: url("/static/fonts/GMTOSSilver-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GMT-OS Dial";
+  src: url("/static/fonts/GMTOSDial-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GMT-OS Dial";
+  src: url("/static/fonts/GMTOSDial-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GMT-OS Dial";
+  src: url("/static/fonts/GMTOSDial-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root,
+[data-theme="light"] {
+  --gmt-pepsi-heading: #183B8C;
+  --gmt-pepsi-active-text: #14357A;
+  --gmt-pepsi-active-bg: rgba(24, 59, 140, 0.12);
+  --gmt-pepsi-wash: rgba(24, 59, 140, 0.065);
+  --gmt-pepsi-switch: #1D4ED8;
+  --gmt-pepsi-hash: #183B8C;
+  --gmt-pepsi-cta-bg: linear-gradient(135deg, #2659D6 0%, #1B42A0 56%, #143178 100%);
+  --gmt-pepsi-cta-text: #FFFFFF;
+  --gmt-pepsi-rim-active: linear-gradient(
+    135deg,
+    rgba(24, 59, 140, 0.88) 0%,
+    rgba(49, 122, 247, 0.52) 56%,
+    rgba(200, 35, 51, 0.52) 100%
+  );
+  --gmt-pepsi-glow: 0 4px 18px rgba(24, 59, 140, 0.20);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --gmt-pepsi-heading: #D6E0EE;
+    --gmt-pepsi-active-text: #EDF3FC;
+    --gmt-pepsi-active-bg: rgba(82, 145, 255, 0.20);
+    --gmt-pepsi-wash: rgba(49, 122, 247, 0.085);
+    --gmt-pepsi-switch: #317AF7;
+    --gmt-pepsi-hash: #8AB4FF;
+    --gmt-pepsi-cta-bg: linear-gradient(135deg, #F7FAFF 0%, #D4DCE8 54%, #9EA9BB 100%);
+    --gmt-pepsi-cta-text: #0C1017;
+    --gmt-pepsi-rim-active: linear-gradient(
+      135deg,
+      rgba(247, 250, 255, 0.84) 0%,
+      rgba(82, 145, 255, 0.56) 56%,
+      rgba(200, 35, 51, 0.56) 100%
+    );
+    --gmt-pepsi-glow: 0 4px 20px rgba(82, 145, 255, 0.24);
+  }
+}
+
+[data-theme="dark"] {
+  --gmt-pepsi-heading: #D6E0EE;
+  --gmt-pepsi-active-text: #EDF3FC;
+  --gmt-pepsi-active-bg: rgba(82, 145, 255, 0.20);
+  --gmt-pepsi-wash: rgba(49, 122, 247, 0.085);
+  --gmt-pepsi-switch: #317AF7;
+  --gmt-pepsi-hash: #8AB4FF;
+  --gmt-pepsi-cta-bg: linear-gradient(135deg, #F7FAFF 0%, #D4DCE8 54%, #9EA9BB 100%);
+  --gmt-pepsi-cta-text: #0C1017;
+  --gmt-pepsi-rim-active: linear-gradient(
+    135deg,
+    rgba(247, 250, 255, 0.84) 0%,
+    rgba(82, 145, 255, 0.56) 56%,
+    rgba(200, 35, 51, 0.56) 100%
+  );
+  --gmt-pepsi-glow: 0 4px 20px rgba(82, 145, 255, 0.24);
+}
+
 *,
 *::before,
 *::after {
@@ -12,6 +116,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.hds-canvas {
+  background-image: radial-gradient(120% 70% at 50% -8%, var(--gmt-pepsi-wash) 0%, transparent 65%);
+}
+
 .is-hidden {
   display: none !important;
 }
@@ -19,15 +127,15 @@ body {
 .app-shell {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 22px 20px 48px;
+  padding: 20px 20px 48px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .topbar {
   border-radius: var(--hds-radius-capsule);
-  padding: 9px 14px 9px 18px;
+  padding: 8px 14px 8px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -41,29 +149,80 @@ body {
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
-.topbar-logo {
-  width: 28px;
-  height: 28px;
+/* Obsidian & 904L Platinum-Silver horological brand capsule (>= 12:1 contrast in Light & Dark) */
+.brand-capsule {
+  position: relative;
+  overflow: hidden;
+  margin: 0;
+  padding: 6px 15px 5px 8px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #141923 0%, #090C11 100%);
+  border: 1px solid rgba(210, 218, 230, 0.38);
+  box-shadow:
+    0 3px 10px rgba(0, 0, 0, 0.24),
+    0 1px 0 rgba(247, 250, 255, 0.14) inset;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.pepsi-capsule-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    #183B8C 0%,
+    #2B62D9 50%,
+    #C82333 50%,
+    #9E1B2B 100%
+  );
+  pointer-events: none;
+}
+
+.brand-capsule-dial {
+  width: 30px;
+  height: 30px;
   object-fit: contain;
   flex-shrink: 0;
 }
 
-.brand-title {
+.brand-capsule-wordmark {
+  font-family: "GMT-OS Silver", "HarmonyOS Sans", sans-serif;
   font-size: 16.5px;
-  font-weight: 660;
-  letter-spacing: -0.01em;
-  color: var(--hds-text-primary);
-  margin: 0;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: #E6ECF5;
+  font-palette: normal;
+}
+
+.brand-capsule-rule {
+  width: 1px;
+  height: 14px;
+  background: rgba(210, 218, 230, 0.34);
+  flex-shrink: 0;
+}
+
+.brand-capsule-model {
+  font-family: "GMT-OS Dial", "HarmonyOS Sans", sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  color: #E6ECF5;
 }
 
 .view-tabs {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: 4px;
 }
 
 .nav-tab {
@@ -78,12 +237,14 @@ body {
   border-radius: 17px;
   cursor: pointer;
   transition: transform var(--hds-spring-fast), color var(--hds-spring-fast), background-color var(--hds-spring-fast);
+  --hds-rim-active: var(--gmt-pepsi-rim-active);
+  --hds-shadow-glow: var(--gmt-pepsi-glow);
 }
 
 .nav-tab.is-active {
-  background: var(--hds-accent-soft);
-  color: var(--hds-brand);
-  font-weight: 650;
+  background: var(--gmt-pepsi-active-bg);
+  color: var(--gmt-pepsi-active-text);
+  font-weight: 660;
 }
 
 .nav-tab:active {
@@ -121,7 +282,7 @@ body {
 .workspace-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 18px;
+  gap: 16px;
 }
 
 @media (min-width: 880px) {
@@ -129,6 +290,99 @@ body {
     grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
     align-items: start;
   }
+}
+
+/* Full-width obsidian & 904L Silver "Pepsi" horological dial banner */
+.horology-banner {
+  position: relative;
+  overflow: hidden;
+  grid-column: 1 / -1;
+  border-radius: var(--hds-radius-sheet);
+  padding: 20px 28px 18px 22px;
+  background-color: #090C12;
+  background-image:
+    radial-gradient(45% 150% at 10% 50%, rgba(43, 98, 217, 0.18) 0%, rgba(9, 12, 18, 0) 72%),
+    radial-gradient(42% 140% at 88% 50%, rgba(200, 35, 51, 0.14) 0%, rgba(9, 12, 18, 0) 72%),
+    linear-gradient(135deg, rgba(247, 250, 255, 0.06) 0%, rgba(9, 12, 18, 0) 48%, rgba(210, 218, 230, 0.05) 100%);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.24),
+    0 1px 0 rgba(247, 250, 255, 0.12) inset;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  --hds-rim-gradient: linear-gradient(
+    135deg,
+    rgba(247, 250, 255, 0.52) 0%,
+    rgba(210, 218, 230, 0.38) 50%,
+    rgba(118, 130, 148, 0.34) 100%
+  );
+}
+
+.pepsi-banner-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: linear-gradient(
+    90deg,
+    #183B8C 0%,
+    #2B62D9 50%,
+    #C82333 50%,
+    #9E1B2B 100%
+  );
+  pointer-events: none;
+}
+
+.horology-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+}
+
+.horology-banner-dial {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.62));
+}
+
+.horology-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.horology-banner-title {
+  font-family: "GMT-OS Silver", "HarmonyOS Sans", sans-serif;
+  font-size: 29px;
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: 0.06em;
+  color: #E6ECF5;
+  font-palette: normal;
+}
+
+.horology-banner-sub {
+  font-family: "GMT-OS Dial", "HarmonyOS Sans", sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.14em;
+  color: #D2DAE6;
+}
+
+.horology-banner-hp {
+  width: 32px;
+  height: 39px;
+  object-fit: contain;
+  flex-shrink: 0;
+  opacity: 0.94;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.48));
 }
 
 .surface-card {
@@ -143,10 +397,32 @@ body {
 
 .section-heading {
   margin: 0;
-  font-size: 15px;
-  font-weight: 640;
-  color: var(--hds-text-primary);
-  letter-spacing: -0.01em;
+  font-family: "GMT-OS Dial", "HarmonyOS Sans", sans-serif;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--gmt-pepsi-heading);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Bi-color Pepsi GMT (Cobalt / Crimson) 24-hour index baton */
+.section-heading::before {
+  content: "";
+  width: 3.5px;
+  height: 14px;
+  border-radius: 2px;
+  background: linear-gradient(
+    180deg,
+    #2B62D9 0%,
+    #183B8C 50%,
+    #C82333 50%,
+    #9E1B2B 100%
+  );
+  box-shadow: 0 0 0 0.5px rgba(210, 218, 230, 0.40);
+  flex-shrink: 0;
 }
 
 .segmented-row {
@@ -167,12 +443,14 @@ body {
   border-radius: var(--hds-radius-row);
   cursor: pointer;
   transition: transform var(--hds-spring-fast), color var(--hds-spring-fast), background-color var(--hds-spring-fast);
+  --hds-rim-active: var(--gmt-pepsi-rim-active);
+  --hds-shadow-glow: var(--gmt-pepsi-glow);
 }
 
 .seg-btn.is-active {
-  background: var(--hds-accent-soft);
-  color: var(--hds-brand);
-  font-weight: 650;
+  background: var(--gmt-pepsi-active-bg);
+  color: var(--gmt-pepsi-active-text);
+  font-weight: 660;
 }
 
 .seg-btn:active {
@@ -230,12 +508,12 @@ body {
   height: 18px;
   border-radius: 50%;
   background: #FFFFFF;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
   transition: transform var(--hds-spring-fast);
 }
 
 .switch-input:checked {
-  background: var(--hds-brand-fill);
+  background: var(--gmt-pepsi-switch);
 }
 
 .switch-input:checked::after {
@@ -252,23 +530,30 @@ body {
 .btn-primary {
   appearance: none;
   border: none;
-  background-color: var(--hds-brand-fill);
-  background-image: var(--hds-sheen);
-  color: var(--hds-on-brand);
-  font-family: var(--hds-font-sans);
-  font-size: 15px;
-  font-weight: 640;
+  background: var(--gmt-pepsi-cta-bg);
+  color: var(--gmt-pepsi-cta-text);
+  font-family: "GMT-OS Dial", "HarmonyOS Sans", sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   padding: 14px 20px;
   border-radius: var(--hds-radius-card);
   cursor: pointer;
   text-decoration: none;
   text-align: center;
-  box-shadow: var(--hds-shadow-glow);
-  transition: transform var(--hds-spring-fast), background-color var(--hds-spring-fast), box-shadow var(--hds-spring-fast);
+  box-shadow: var(--gmt-pepsi-glow);
+  transition: transform var(--hds-spring-fast), filter var(--hds-spring-fast), box-shadow var(--hds-spring-fast);
+  --hds-rim-gradient: linear-gradient(
+    135deg,
+    rgba(247, 250, 255, 0.85) 0%,
+    rgba(160, 178, 206, 0.45) 55%,
+    rgba(200, 35, 51, 0.42) 100%
+  );
+  --hds-pointer-glow: rgba(255, 255, 255, 0.24);
 }
 
 .btn-primary:hover {
-  background-color: var(--hds-brand-hover);
+  filter: brightness(1.05);
 }
 
 .btn-primary:active {
@@ -277,8 +562,14 @@ body {
 
 .secondary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+
+@media (max-width: 460px) {
+  .secondary-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .btn-secondary {
@@ -346,7 +637,7 @@ body {
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  padding: 10px 0;
+  padding: 9.5px 0;
   border-bottom: 1px solid var(--hds-divider);
 }
 
@@ -383,10 +674,10 @@ body {
   appearance: none;
   border: none;
   background: transparent;
-  color: var(--hds-brand);
+  color: var(--gmt-pepsi-hash);
   font-family: var(--hds-font-mono);
   font-size: 12.5px;
-  font-weight: 580;
+  font-weight: 600;
   padding: 2px 6px;
   border-radius: 6px;
   cursor: pointer;
@@ -394,14 +685,14 @@ body {
 }
 
 .copy-hash:hover {
-  background: var(--hds-accent-soft);
+  background: var(--gmt-pepsi-active-bg);
 }
 
 /* Analytics Dashboard */
 .analytics-stack {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .kpi-grid {
@@ -422,9 +713,12 @@ body {
 }
 
 .kpi-label {
-  font-size: 12.5px;
-  font-weight: 550;
-  color: var(--hds-text-secondary);
+  font-family: "GMT-OS Dial", "HarmonyOS Sans", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--gmt-pepsi-heading);
 }
 
 .kpi-value {
@@ -478,7 +772,7 @@ body {
 .filter-input:focus-visible,
 .filter-select:focus-visible {
   outline: none;
-  border-color: var(--hds-brand);
+  border-color: var(--gmt-pepsi-heading);
 }
 
 .table-wrap {
@@ -524,7 +818,7 @@ body {
 }
 
 .device-row.is-selected {
-  background-color: var(--hds-accent-wash);
+  background-color: var(--gmt-pepsi-wash);
 }
 
 .cell-sub {
@@ -551,5 +845,24 @@ body {
 @media (min-width: 760px) {
   .inspector-kv-grid {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .horology-banner {
+    padding: 16px 18px;
+  }
+
+  .horology-banner-dial {
+    width: 56px;
+    height: 56px;
+  }
+
+  .horology-banner-title {
+    font-size: 23px;
+  }
+
+  .horology-banner-hp {
+    display: none;
   }
 }

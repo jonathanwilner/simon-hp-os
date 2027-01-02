@@ -642,6 +642,25 @@ assert.equal(root.hposFieldThickness([{ id: 'dock', paints: true }, { id: 'contr
             self.assertGreaterEqual(contrast(sec_light, light_popup_bg), 4.5)
             self.assertGreaterEqual(contrast(tert_light, light_popup_bg), 4.5)
 
+    def test_gmtos_updater_and_rollback_control_center_integration(self):
+        cc = (ROOT / 'overlay/modules/hpos/controlcenter/HposControlCenter.qml').read_text()
+        qmldir = (ROOT / 'overlay/modules/hpos/controlcenter/qmldir').read_text()
+        upd_ctrl = (ROOT / 'overlay/modules/hpos/controlcenter/UpdaterControl.qml').read_text()
+        panels = (ROOT / 'overlay/modules/hpos/HposPanels.qml').read_text()
+        prefs = (ROOT / 'overlay/modules/hpos/settings/HposPreferences.qml').read_text()
+
+        self.assertIn('UpdaterControl 1.0 UpdaterControl.qml', qmldir)
+        self.assertIn('UpdaterControl {', cc)
+        self.assertIn('updater.refresh()', cc)
+        self.assertIn('expanded: root.picker === "updater" || root.picker === "rollback"', cc)
+        self.assertIn('initialTab: root.picker === "rollback" ? "rollback" : "updater"', cc)
+        self.assertIn('/hp-os/updater/QuickshellUpdaterPanel.qml', upd_ctrl)
+        self.assertIn('["hp-os-n1x-updater", "--standalone"]', upd_ctrl)
+        self.assertIn('function updater(): void { IrisState.controlPickerRequest = "updater"; GlobalStates.controlPanelOpen = true }', panels)
+        self.assertIn('function rollback(): void { IrisState.controlPickerRequest = "rollback"; GlobalStates.controlPanelOpen = true }', panels)
+        self.assertIn('IrisState.controlPickerRequest = "updater"', prefs)
+        self.assertIn('IrisState.controlPickerRequest = "rollback"', prefs)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

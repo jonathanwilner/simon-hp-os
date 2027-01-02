@@ -5,21 +5,35 @@ import Quickshell
 import Quickshell.Io
 import qs
 import qs.modules.common
+import qs.modules.iris.state
 import qs.modules.hpos.design
 import qs.modules.hpos.components
 
 ScrollView {
     id: root
     Process { id: touchSettings; command: ["touch-support", "settings"] }
+    Process { id: updaterStandalone; command: ["hp-os-n1x-updater", "--standalone"] }
     contentWidth: availableWidth
     ColumnLayout {
         width: root.availableWidth
         spacing: 20
         HposText { text: "HP-OS"; role: "display" }
         HposText { text: "Based on iNiR by snowarch (https://github.com/snowarch/inir)"; role: "secondary"; Layout.fillWidth: true }
-        HposButton {
-            text: HposTokens.tr("Touch & Keyboard", "触控与键盘")
-            onClicked: touchSettings.running = true
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            HposButton {
+                text: HposTokens.tr("Touch & Keyboard", "触控与键盘")
+                onClicked: touchSettings.running = true
+            }
+            HposButton {
+                text: HposTokens.tr("GMT-OS Updates", "GMT-OS 系统更新")
+                onClicked: { IrisState.controlPickerRequest = "updater"; GlobalStates.controlPanelOpen = true }
+            }
+            HposButton {
+                text: HposTokens.tr("Rollback Generation", "版本回滚")
+                onClicked: { IrisState.controlPickerRequest = "rollback"; GlobalStates.controlPanelOpen = true }
+            }
         }
         HposText { text: HposTokens.tr("Personalization", "个性化"); role: "title" }
         HposText { text: HposTokens.tr("Appearance", "外观") }

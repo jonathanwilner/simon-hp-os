@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic rootless Debian (.deb) package builder for hp-os-n1x-updater."""
+"""Deterministic rootless Debian (.deb) package builder for hp-os-n1x-updater (Qt 6 QML)."""
 import gzip
 import hashlib
 import io
@@ -63,47 +63,44 @@ def _ar_member(name: str, payload: bytes) -> bytes:
     return header + payload + pad
 
 
+def _deb_python_bytes(path: Path) -> bytes:
+    raw = path.read_bytes()
+    if raw.startswith(b"#!/usr/bin/env python3\n"):
+        return b"#!/usr/bin/python3\n" + raw[len(b"#!/usr/bin/env python3\n"):]
+    return raw
+
+
 def build_deb(out_path: Path) -> str:
-    files = [
-        ("usr/bin/hp-os-n1x-updater", (HERE / "hp-os-n1x-updater").read_bytes(), 0o755),
-        ("usr/bin/hp-os-n1x-agent", (HERE / "hp-os-n1x-agent").read_bytes(), 0o755),
-        ("usr/bin/hp-os-n1x-autoupdate", (HERE / "hp-os-n1x-autoupdate").read_bytes(), 0o755),
-        (
-            "usr/share/hp-os-n1x/report-telemetry.py",
-            (HERE.parent / "report-telemetry.py").read_bytes(),
-            0o755,
-        ),
-        (
-            "usr/share/hp-os-n1x/pin-desktop-links.py",
-            (HERE.parent / "pin-desktop-links.py").read_bytes(),
-            0o755,
-        ),
-        (
-            "usr/lib/systemd/user/hp-os-n1x-agent.service",
-            (HERE / "hp-os-n1x-agent.service").read_bytes(),
-            0o644,
-        ),
-        (
-            "usr/lib/systemd/user/hp-os-n1x-autoupdate.service",
-            (HERE / "hp-os-n1x-autoupdate.service").read_bytes(),
-            0o644,
-        ),
-        (
-            "usr/lib/systemd/user/hp-os-n1x-autoupdate.timer",
-            (HERE / "hp-os-n1x-autoupdate.timer").read_bytes(),
-            0o644,
-        ),
-        (
-            "usr/share/applications/hp-os-n1x-updater.desktop",
-            (HERE / "hp-os-n1x-updater.desktop").read_bytes(),
-            0o644,
-        ),
-        (
-            "usr/share/applications/hp-os-n1x-rollback.desktop",
-            (HERE / "hp-os-n1x-rollback.desktop").read_bytes(),
-            0o644,
-        ),
+    parent = HERE.parent
+    files: list[tuple[str, bytes, int]] = [
+        ("usr/bin/hp-os-n1x-updater", _deb_python_bytes(HERE / "hp-os-n1x-updater"), 0o755),
+        ("usr/bin/hp-os-n1x-agent", _deb_python_bytes(HERE / "hp-os-n1x-agent"), 0o755),
+        ("usr/bin/hp-os-n1x-autoupdate", _deb_python_bytes(HERE / "hp-os-n1x-autoupdate"), 0o755),
+        ("usr/share/hp-os-n1x/report-telemetry.py", _deb_python_bytes(parent / "report-telemetry.py"), 0o755),
+        ("usr/share/hp-os-n1x/pin-desktop-links.py", _deb_python_bytes(parent / "pin-desktop-links.py"), 0o755),
+        ("usr/lib/systemd/user/hp-os-n1x-agent.service", (HERE / "hp-os-n1x-agent.service").read_bytes(), 0o644),
+        ("usr/lib/systemd/user/hp-os-n1x-autoupdate.service", (HERE / "hp-os-n1x-autoupdate.service").read_bytes(), 0o644),
+        ("usr/lib/systemd/user/hp-os-n1x-autoupdate.timer", (HERE / "hp-os-n1x-autoupdate.timer").read_bytes(), 0o644),
+        ("usr/share/applications/hp-os-n1x-updater.desktop", (HERE / "hp-os-n1x-updater.desktop").read_bytes(), 0o644),
+        ("usr/share/applications/hp-os-n1x-rollback.desktop", (HERE / "hp-os-n1x-rollback.desktop").read_bytes(), 0o644),
     ]
+
+    qml_dir = parent / "qml"
+    for p in sorted(qml_dir.rglob("*")):
+        if p.is_file():
+            rel = p.relative_to(qml_dir).as_posix()
+            data = p.read_bytes()
+            if rel == "QuickshellUpdaterPanel.qml":
+                data = data.replace(b"@updaterBin@", b"/usr/bin/hp-os-n1x-updater")
+            files.append((f"usr/share/hp-os-n1x/qml/{rel}", data, 0o644))
+
+    fonts_dir = parent / "fonts"
+    for p in sorted(fonts_dir.iterdir()):
+        if p.is_file():
+            data = p.read_bytes()
+            files.append((f"usr/share/hp-os-n1x/fonts/{p.name}", data, 0o644))
+            if p.suffix.lower() == ".ttf":
+                files.append((f"usr/share/fonts/truetype/gmt-os/{p.name}", data, 0o644))
 
     installed_kib = max(1, (sum(len(b) for _, b, _ in files) + 1023) // 1024)
 
@@ -117,7 +114,13 @@ def build_deb(out_path: Path) -> str:
             "./usr/lib/systemd/user",
             "./usr/share",
             "./usr/share/applications",
+            "./usr/share/fonts",
+            "./usr/share/fonts/truetype",
+            "./usr/share/fonts/truetype/gmt-os",
             "./usr/share/hp-os-n1x",
+            "./usr/share/hp-os-n1x/fonts",
+            "./usr/share/hp-os-n1x/qml",
+            "./usr/share/hp-os-n1x/qml/assets",
         ):
             _add_tar_dir(tf, d)
         for rel, data, mode in files:
@@ -132,19 +135,23 @@ def build_deb(out_path: Path) -> str:
         "Section: admin\n"
         "Priority: optional\n"
         f"Architecture: {PKG_ARCH}\n"
-        "Depends: python3, git, curl, ca-certificates\n"
-        "Recommends: zenity, python3-gi, gir1.2-gtk-3.0, mokutil, xdg-utils, desktop-file-utils, libnotify-bin\n"
+        "Depends: python3, git, curl, ca-certificates, libqt6svg6, qt6-svg-plugins, python3-pyqt6, python3-pyqt6.qtquick, python3-pyqt6.qtqml, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window\n"
+        "Recommends: qt6-wayland, mokutil, xdg-utils, desktop-file-utils, libnotify-bin\n"
         f"Installed-Size: {installed_kib}\n"
         "Maintainer: Jonathan Wilner <jonathan@teamwilner.com>\n"
         "Homepage: https://gmtupdates.hpconsumertests.com/\n"
-        "Description: Zero-curl desktop and browser updater for HP-OS on NVIDIA N1X\n"
-        " Installs the HP-OS N1X desktop updater, hpos-updater:// protocol handler\n"
-        " with local confirmation prompt, and read-only localhost status agent.\n"
+        "Description: Zero-curl Qt 6 QML desktop and browser updater for GMT-OS / HP-OS on NVIDIA N1X\n"
+        " Installs the GMT-OS / HP-OS N1X Qt 6 QML desktop updater, Home Manager\n"
+        " generation rollback GUI, Control Panel integration, hpos-updater:// protocol\n"
+        " handler, and read-only localhost status agent.\n"
     ).encode("utf-8")
 
     postinst = (
         "#!/bin/sh\n"
         "set -e\n"
+        "if command -v fc-cache >/dev/null 2>&1; then\n"
+        "  fc-cache -f /usr/share/fonts/truetype/gmt-os >/dev/null 2>&1 || true\n"
+        "fi\n"
         "if command -v update-desktop-database >/dev/null 2>&1; then\n"
         "  update-desktop-database -q /usr/share/applications || true\n"
         "fi\n"

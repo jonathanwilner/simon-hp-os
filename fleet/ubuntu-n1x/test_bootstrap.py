@@ -90,16 +90,62 @@ class UbuntuN1xBootstrapTests(unittest.TestCase):
             self.assertEqual(len(res.stdout.split()[0]), 64)
 
             import io
+            import os
             import tarfile
-            idx = raw.index(b'data.tar.gz')
-            # Verify data.tar.gz inside .deb contains rollback desktop entry and pin-desktop-links.py
-            ar_hdr_end = idx + 60
-            ar_size = int(raw[idx + 48:idx + 58].decode('ascii').strip())
-            with tarfile.open(fileobj=io.BytesIO(raw[ar_hdr_end:ar_hdr_end + ar_size]), mode='r:gz') as tf:
+
+            def extract_ar_tar(member_name: bytes) -> tarfile.TarFile:
+                pos = raw.index(member_name)
+                hdr_end = pos + 60
+                size = int(raw[pos + 48:pos + 58].decode('ascii').strip())
+                return tarfile.open(fileobj=io.BytesIO(raw[hdr_end:hdr_end + size]), mode='r:gz')
+
+            with extract_ar_tar(b'control.tar.gz') as ctf:
+                control_text = ctf.extractfile('./control').read().decode('utf-8')
+                postinst_text = ctf.extractfile('./postinst').read().decode('utf-8')
+
+            for required_dep in (
+                'libqt6svg6',
+                'qt6-svg-plugins',
+                'python3-pyqt6',
+                'python3-pyqt6.qtquick',
+                'python3-pyqt6.qtqml',
+                'qml6-module-qtquick',
+                'qml6-module-qtquick-controls',
+                'qml6-module-qtquick-layouts',
+                'qml6-module-qtquick-window',
+                'qt6-wayland',
+            ):
+                self.assertIn(required_dep, control_text)
+            for forbidden in ('python3-gi', 'gtk', 'zenity', 'gir1.2'):
+                self.assertNotIn(forbidden, control_text.lower())
+                self.assertNotIn(forbidden, postinst_text.lower())
+
+            with extract_ar_tar(b'data.tar.gz') as tf:
                 names = set(tf.getnames())
-            self.assertIn('./usr/share/applications/hp-os-n1x-updater.desktop', names)
-            self.assertIn('./usr/share/applications/hp-os-n1x-rollback.desktop', names)
-            self.assertIn('./usr/share/hp-os-n1x/pin-desktop-links.py', names)
+                qs_panel = tf.extractfile('./usr/share/hp-os-n1x/qml/QuickshellUpdaterPanel.qml').read().decode('utf-8')
+                updater_bin = tf.extractfile('./usr/bin/hp-os-n1x-updater').read().decode('utf-8')
+
+            for expected_member in (
+                './usr/bin/hp-os-n1x-updater',
+                './usr/share/applications/hp-os-n1x-updater.desktop',
+                './usr/share/applications/hp-os-n1x-rollback.desktop',
+                './usr/share/hp-os-n1x/pin-desktop-links.py',
+                './usr/share/hp-os-n1x/qml/UpdaterWindow.qml',
+                './usr/share/hp-os-n1x/qml/ConfirmWindow.qml',
+                './usr/share/hp-os-n1x/qml/QuickshellUpdaterPanel.qml',
+                './usr/share/hp-os-n1x/qml/UpdaterWidget.qml',
+                './usr/share/hp-os-n1x/qml/plugin.json',
+                './usr/share/hp-os-n1x/qml/assets/gmt-dial-medallion.png',
+                './usr/share/hp-os-n1x/qml/assets/hp-slash-silver.svg',
+                './usr/share/hp-os-n1x/fonts/GMTOSSilver-Bold.ttf',
+                './usr/share/fonts/truetype/gmt-os/GMTOSSilver-Bold.ttf',
+            ):
+                self.assertIn(expected_member, names)
+            self.assertNotIn('@updaterBin@', qs_panel)
+            self.assertIn('/usr/bin/hp-os-n1x-updater', qs_panel)
+            self.assertTrue(updater_bin.startswith('#!/usr/bin/python3\n'))
+            for forbidden_code in ('gi.repository', 'python3-gi', 'Gtk.', 'zenity --'):
+                self.assertNotIn(forbidden_code, updater_bin)
 
         agent_out = subprocess.run(
             ['python3', str(HERE / 'deb/hp-os-n1x-agent'), '--once'],
@@ -129,13 +175,18 @@ class UbuntuN1xBootstrapTests(unittest.TestCase):
         self.assertEqual(req_rb['initial_tab'], 'rollback')
         self.assertFalse(req_rb['from_uri'])
 
-        css_light = upd_mod.build_harmony_css('light').decode('utf-8')
-        css_dark = upd_mod.build_harmony_css('dark').decode('utf-8')
-        self.assertIn('#0A59F7', css_light)
-        self.assertIn('#F1F3F5', css_light)
-        self.assertIn('#5291FF', css_dark)
-        self.assertIn('#18181A', css_dark)
-        self.assertIn('font-feature-settings: "tnum";', css_light)
+        qml_window = (HERE / 'qml/UpdaterWindow.qml').read_text()
+        self.assertIn('#0A59F7', qml_window)
+        self.assertIn('#F1F3F5', qml_window)
+        self.assertIn('#5291FF', qml_window)
+        self.assertIn('#18181A', qml_window)
+        self.assertIn('#E8EEF7', qml_window)
+        self.assertIn('#1D4ED8', qml_window)
+        self.assertIn('#C82333', qml_window)
+        self.assertNotIn('#EAD5B7', qml_window)
+        self.assertIn('slashLogoUrl', qml_window)
+        self.assertIn('GMT-OS', qml_window)
+        self.assertIn('Qt.FramelessWindowHint', qml_window)
 
         with tempfile.TemporaryDirectory() as tmp:
             state = pathlib.Path(tmp) / 'state'
@@ -189,6 +240,61 @@ class UbuntuN1xBootstrapTests(unittest.TestCase):
         self.assertIn('hds-light-follow', html)
         self.assertNotIn('status-pill', html)
         self.assertNotIn('badge', html)
+
+    def test_updater_json_state_cli(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = pathlib.Path(tmp)
+            state_home = base / 'state'
+            cfg_home = base / 'config'
+            profiles = state_home / 'nix/profiles'
+            profiles.mkdir(parents=True)
+            (cfg_home / 'hp-os-n1x').mkdir(parents=True)
+            (cfg_home / 'hp-os-n1x/channel.json').write_text(json.dumps({'channel': 'fleet-stable'}))
+            (cfg_home / 'hp-os-n1x/autoupdate.json').write_text(json.dumps({'mode': 'stage'}))
+
+            (state_home / 'hp-os-n1x/current').mkdir(parents=True)
+            (state_home / 'hp-os-n1x/device-id').write_text('n1x-unit-test-01\n')
+            (state_home / 'hp-os-n1x/current/source-revision').write_text('c' * 40 + '\n')
+            (state_home / 'hp-os-n1x/current/release-channel').write_text('fleet-stable\n')
+
+            for num, rev in ((11, 'a' * 40), (12, 'c' * 40)):
+                gdir = base / f'hm-gen-{num}'
+                gdir.mkdir()
+                (gdir / 'activate').write_text('#!/bin/sh\nexit 0\n')
+                (gdir / 'activate').chmod(0o755)
+                (profiles / f'home-manager-{num}-link').symlink_to(gdir)
+                rdir = state_home / f'hp-os-n1x/run-{num}'
+                rdir.mkdir(parents=True)
+                (rdir / 'candidate').symlink_to(gdir)
+                (rdir / 'source-revision').write_text(rev + '\n')
+                (rdir / 'release-channel').write_text('fleet-stable\n')
+            (profiles / 'home-manager').symlink_to(base / 'hm-gen-12')
+
+            env = dict(os.environ, XDG_STATE_HOME=str(state_home), XDG_CONFIG_HOME=str(cfg_home))
+            res = subprocess.run(
+                ['python3', str(HERE / 'deb/hp-os-n1x-updater'), '--json-state'],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            payload = json.loads(res.stdout)
+            self.assertEqual(payload['deviceId'], 'n1x-unit-test-01')
+            self.assertEqual(payload['channel'], 'fleet-stable')
+            self.assertEqual(payload['autoupdate'], 'stage')
+            self.assertEqual(payload['autoupdateLabel'], 'Stage Only (6h)')
+            self.assertEqual(payload['fullCommit'], 'c' * 40)
+            self.assertEqual(payload['activeCommit'], 'c' * 12)
+            self.assertTrue(payload['defaultNvidiaToggle'])
+            self.assertIn('kernelRelease', payload)
+            self.assertIn('nvidiaLive', payload)
+            self.assertIn('nvidiaDisplay', payload)
+            self.assertEqual([g['number'] for g in payload['generations']], [12, 11])
+            self.assertTrue(payload['generations'][0]['isCurrent'])
+            self.assertFalse(payload['generations'][1]['isCurrent'])
+            self.assertEqual(payload['generations'][1]['revision'], 'a' * 40)
 
 
 if __name__ == '__main__':

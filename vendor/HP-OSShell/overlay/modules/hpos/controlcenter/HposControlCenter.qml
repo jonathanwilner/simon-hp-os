@@ -52,7 +52,7 @@ ColumnLayout {
         root.picker = ""
         audioDevicesButton.forceActiveFocus()
     }
-    onVisibleChanged: if (visible) { root.monitor?.refresh(); hotspot.refreshStatus(); passkeys.refresh(); omdrop.refresh(); relay.refresh(); printing.refresh() }
+    onVisibleChanged: if (visible) { root.monitor?.refresh(); hotspot.refreshStatus(); passkeys.refresh(); omdrop.refresh(); relay.refresh(); printing.refresh(); updater.refresh() }
     Keys.onEscapePressed: event => {
         if (root.showingAudioDevices) root.closeAudioDevices()
         else {
@@ -315,6 +315,13 @@ ColumnLayout {
             Layout.fillWidth: true
             expanded: root.picker === "printing"
             onDetailsRequested: root.togglePicker("printing")
+        }
+        UpdaterControl {
+            id: updater
+            Layout.fillWidth: true
+            expanded: root.picker === "updater" || root.picker === "rollback"
+            initialTab: root.picker === "rollback" ? "rollback" : "updater"
+            onDetailsRequested: root.togglePicker("updater")
         }
         IrisText {
             Layout.fillWidth: true

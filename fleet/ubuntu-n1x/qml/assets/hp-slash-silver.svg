@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="180 110 640 780">
+  <defs>
+    <linearGradient id="hpSilver" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="45%" stop-color="#DCE3EE"/>
+      <stop offset="100%" stop-color="#8E9AA9"/>
+    </linearGradient>
+  </defs>
+  <path d="M 337.96 145.00 L 411.96 145.00 L 294.22 655.00 L 220.22 655.00 Z" fill="url(#hpSilver)"/>
+  <path d="M 429.78 345.00 L 503.78 345.00 L 432.22 655.00 L 358.22 655.00 Z" fill="url(#hpSilver)"/>
+  <path d="M 567.78 345.00 L 641.78 345.00 L 524.04 855.00 L 450.04 855.00 Z" fill="url(#hpSilver)"/>
+  <path d="M 705.78 345.00 L 779.78 345.00 L 708.22 655.00 L 634.22 655.00 Z" fill="url(#hpSilver)"/>
+</svg>

@@ -240,6 +240,97 @@ class FleetHpOsSyncTests(unittest.TestCase):
                 },
             )
 
+    def test_hpos_updater_dms_control_merges_widget(self):
+        import re
+        import shutil
+        import subprocess
+
+        jq_bin = shutil.which("jq")
+        if not jq_bin:
+            self.skipTest("jq unavailable")
+        n1x_nix = (ROOT / "fleet/ubuntu-n1x/home.nix").read_text()
+        self.assertIn('"dmsSettingsInit"', n1x_nix)
+        self.assertIn('"goranDmsSettingsInit"', n1x_nix)
+        self.assertIn('"goranDmsVpnWidgets"', n1x_nix)
+        self.assertIn('"hpOsFleetAppearanceDefaults"', n1x_nix)
+        match = re.search(
+            r"home\.activation\.hposUpdaterDmsControl = [^\n]+\n(?:\s+\"[^\"]+\"\n)+\s+\] ''\n(.*?)\n    '';",
+            n1x_nix,
+            re.S,
+        )
+        self.assertIsNotNone(match)
+        script = (
+            match.group(1)
+            .replace("''${", "${")
+            .replace("${config.xdg.configHome}", "$XDG_CONFIG_HOME")
+            .replace("${pkgs.coreutils}/bin/", "")
+            .replace("${pkgs.jq}/bin/jq", jq_bin)
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_home = Path(tmp) / "config"
+            cfg_home.mkdir()
+            env = dict(os.environ, XDG_CONFIG_HOME=str(cfg_home))
+            env.pop("DRY_RUN_CMD", None)
+
+            # Case 1: unseeded first-boot host -> must leave $XDG_CONFIG_HOME untouched.
+            subprocess.run(["bash", "-euo", "pipefail", "-c", script], env=env, check=True)
+            self.assertFalse((cfg_home / "DankMaterialShell/settings.json").exists())
+            self.assertFalse((cfg_home / "DankMaterialShell/plugin_settings.json").exists())
+            self.assertFalse((cfg_home / "dms/settings.json").exists())
+            self.assertFalse((cfg_home / "dms/plugin_settings.json").exists())
+
+            # Case 2: seeded DMS 2.2 host -> merges plugin_hpos_updater and enables hpos_updater plugin.
+            dms_dir = cfg_home / "DankMaterialShell"
+            dms_dir.mkdir()
+            (dms_dir / "settings.json").write_text(json.dumps({
+                "currentThemeName": "custom",
+                "controlCenterWidgets": [
+                    {"id": "volumeSlider", "enabled": True, "w": 8, "h": 1},
+                    {"id": "wifi", "enabled": True, "w": 4, "h": 1},
+                ],
+            }))
+            (dms_dir / "plugin_settings.json").write_text(json.dumps({
+                "tailscale": {"enabled": True},
+                "omdrop": {"enabled": True},
+            }))
+
+            alt_dms = cfg_home / "dms"
+            alt_dms.mkdir()
+            (alt_dms / "settings.json").write_text(json.dumps({
+                "controlCenterWidgets": [
+                    {"id": "plugin_hpos_updater", "enabled": False},
+                ],
+            }))
+
+            subprocess.run(["bash", "-euo", "pipefail", "-c", script], env=env, check=True)
+            merged_settings = json.loads((dms_dir / "settings.json").read_text())
+            merged_plugins = json.loads((dms_dir / "plugin_settings.json").read_text())
+            alt_settings = json.loads((alt_dms / "settings.json").read_text())
+            alt_plugins = json.loads((alt_dms / "plugin_settings.json").read_text())
+
+            self.assertEqual(
+                merged_settings["controlCenterWidgets"],
+                [
+                    {"id": "volumeSlider", "enabled": True, "w": 8, "h": 1},
+                    {"id": "wifi", "enabled": True, "w": 4, "h": 1},
+                    {"id": "plugin_hpos_updater", "enabled": True, "w": 8, "h": 1},
+                ],
+            )
+            self.assertEqual(
+                merged_plugins,
+                {
+                    "tailscale": {"enabled": True},
+                    "omdrop": {"enabled": True},
+                    "hpos_updater": {"enabled": True},
+                },
+            )
+            self.assertEqual(
+                alt_settings["controlCenterWidgets"],
+                [{"id": "plugin_hpos_updater", "enabled": True, "w": 8, "h": 1}],
+            )
+            self.assertEqual(alt_plugins, {"hpos_updater": {"enabled": True}})
+
 
 if __name__ == "__main__":
     unittest.main()

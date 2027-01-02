@@ -1,0 +1,385 @@
+@font-face {
+  font-family: "HarmonyOS Sans";
+  src: url("/static/fonts/HarmonyOS_Sans.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GMT-OS Silver";
+  src: url("/static/fonts/GMTOSSilver-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GMT-OS Silver";
+  src: url("/static/fonts/GMTOSSilver-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GMT-OS Dial";
+  src: url("/static/fonts/GMTOSDial-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GMT-OS Dial";
+  src: url("/static/fonts/GMTOSDial-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GMT-OS Dial";
+  src: url("/static/fonts/GMTOSDial-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body.gmt-hero-body {
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  background-color: #080A0E;
+  color: #EDF2F8;
+  font-family: "HarmonyOS Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.hero-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 0;
+  background-color: #080A0E;
+  overflow: hidden;
+}
+
+.hero-dial-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: right center;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.hero-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(8, 10, 14, 0.93) 0%,
+      rgba(8, 10, 14, 0.75) 36%,
+      rgba(8, 10, 14, 0.12) 64%,
+      rgba(8, 10, 14, 0.0) 100%
+    ),
+    radial-gradient(
+      70% 85% at 18% 50%,
+      rgba(43, 98, 217, 0.07) 0%,
+      rgba(8, 10, 14, 0.0) 70%
+    );
+  pointer-events: none;
+}
+
+.login-shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 36px clamp(24px, 5vw, 76px);
+}
+
+.login-card {
+  position: relative;
+  overflow: hidden;
+  width: min(396px, 100%);
+  padding: 34px 30px 28px;
+  border-radius: 24px;
+  background-color: rgba(12, 15, 22, 0.74);
+  background-image: linear-gradient(
+    135deg,
+    rgba(247, 250, 255, 0.08) 0%,
+    rgba(43, 98, 217, 0.025) 48%,
+    rgba(200, 35, 51, 0.03) 100%
+  );
+  backdrop-filter: blur(28px) saturate(1.4);
+  -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(247, 250, 255, 0.14) inset;
+  --hds-rim-gradient: linear-gradient(
+    135deg,
+    rgba(247, 250, 255, 0.54) 0%,
+    rgba(210, 218, 230, 0.36) 48%,
+    rgba(118, 130, 148, 0.28) 100%
+  );
+  --hds-rim-active: linear-gradient(
+    135deg,
+    rgba(247, 250, 255, 0.80) 0%,
+    rgba(82, 145, 255, 0.50) 52%,
+    rgba(200, 35, 51, 0.48) 100%
+  );
+  --hds-shadow-glow:
+    0 24px 56px rgba(0, 0, 0, 0.68),
+    0 0 28px rgba(82, 145, 255, 0.18);
+}
+
+.pepsi-accent-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    #183B8C 0%,
+    #2B62D9 50%,
+    #C82333 50%,
+    #9E1B2B 100%
+  );
+  pointer-events: none;
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.brand-medallion {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.58));
+}
+
+.brand-comark {
+  width: 28px;
+  height: 34px;
+  object-fit: contain;
+  flex-shrink: 0;
+  opacity: 0.94;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.48));
+}
+
+.horology-lockup {
+  margin-bottom: 26px;
+}
+
+.gmt-wordmark {
+  margin: 0 0 10px;
+  font-family: "GMT-OS Silver", "HarmonyOS Sans", sans-serif;
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: 0.06em;
+  color: #E6ECF5;
+  font-palette: normal;
+}
+
+.gmt-sub-primary {
+  margin: 0 0 5px;
+  font-family: "GMT-OS Dial", "HarmonyOS Sans", sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.14em;
+  color: #D2DAE6;
+}
+
+.gmt-sub-secondary {
+  margin: 0;
+  font-family: "GMT-OS Dial", "HarmonyOS Sans", sans-serif;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: 0.14em;
+  color: #9DA9BC;
+}
+
+.sso-primary-wrap {
+  margin-bottom: 18px;
+  border-radius: 26px;
+  --hds-pointer-glow: rgba(255, 255, 255, 0.26);
+}
+
+.sso-button {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 26px;
+  background: linear-gradient(135deg, #F7FAFF 0%, #D4DCE8 54%, #9BA6B8 100%);
+  border: 1px solid rgba(247, 250, 255, 0.72);
+  color: #0C1017;
+  font-family: "GMT-OS Dial", "HarmonyOS Sans", sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.46),
+    0 0 20px rgba(210, 218, 230, 0.18);
+  transition:
+    transform var(--hds-spring-fast),
+    filter var(--hds-spring-fast),
+    box-shadow var(--hds-spring-fast);
+}
+
+.sso-button:hover {
+  filter: brightness(1.05);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.54),
+    0 0 26px rgba(247, 250, 255, 0.28);
+}
+
+.sso-button:active {
+  transform: scale(0.98);
+}
+
+.pw-disclosure {
+  border-top: 1px solid rgba(210, 218, 230, 0.18);
+  padding-top: 14px;
+}
+
+.pw-disclosure summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 540;
+  color: #C4CDD9;
+  user-select: none;
+  transition: color 150ms ease;
+}
+
+.pw-disclosure summary:hover {
+  color: #F0F4FA;
+}
+
+.pw-disclosure form {
+  margin-top: 14px;
+}
+
+label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  color: #AEB8C7;
+}
+
+input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid rgba(210, 218, 230, 0.26);
+  border-radius: 14px;
+  background: rgba(8, 10, 14, 0.74);
+  color: #F2F6FC;
+  font: inherit;
+}
+
+input:focus-visible {
+  outline: none;
+  border-color: rgba(82, 145, 255, 0.78);
+  box-shadow: 0 0 0 3px rgba(49, 122, 247, 0.22);
+}
+
+.pw-submit {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 10px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid rgba(210, 218, 230, 0.28);
+  border-radius: 26px;
+  background: rgba(25, 30, 40, 0.80);
+  color: #E6ECF5;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 620;
+  cursor: pointer;
+  transition: transform var(--hds-spring-fast), background-color var(--hds-spring-fast);
+  --hds-rim-gradient: linear-gradient(
+    135deg,
+    rgba(247, 250, 255, 0.38) 0%,
+    rgba(210, 218, 230, 0.16) 55%,
+    rgba(118, 130, 148, 0.24) 100%
+  );
+}
+
+.pw-submit:hover {
+  background: rgba(34, 41, 54, 0.90);
+}
+
+.pw-submit:active {
+  transform: scale(0.98);
+}
+
+.error {
+  margin: 0 0 16px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 68, 72, 0.38);
+  background: rgba(200, 35, 51, 0.18);
+  color: #FF9498;
+  font-size: 13.5px;
+}
+
+@media (max-width: 820px) {
+  .hero-dial-img {
+    object-position: 78% 18%;
+  }
+
+  .hero-vignette {
+    background: linear-gradient(
+      180deg,
+      rgba(8, 10, 14, 0.22) 0%,
+      rgba(8, 10, 14, 0.68) 44%,
+      rgba(8, 10, 14, 0.94) 100%
+    );
+  }
+
+  .login-shell {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 24px 18px 28px;
+  }
+
+  .login-card {
+    width: min(430px, 100%);
+  }
+}

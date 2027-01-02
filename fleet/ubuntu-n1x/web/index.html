@@ -3,17 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HP-OS N1X Updater</title>
-  <link rel="icon" type="image/png" href="/static/hp-logo.png">
-  <link rel="stylesheet" href="/static/harmonyos7-tokens.css">
-  <link rel="stylesheet" href="/static/app.css">
+  <title>GMT-OS · N1X Updater</title>
+  <link rel="icon" type="image/png" href="/static/gmt-dial-icon.png?v=gmt-pepsi-3">
+  <link rel="stylesheet" href="/static/harmonyos7-tokens.css?v=gmt-pepsi-3">
+  <link rel="stylesheet" href="/static/app.css?v=gmt-pepsi-3">
 </head>
 <body class="hds-canvas">
   <main class="app-shell">
     <header class="topbar hds-glass hds-glass-regular hds-specular-rim">
       <div class="topbar-left">
-        <img src="/static/hp-logo.png" alt="HP" width="28" height="28" class="topbar-logo">
-        <h1 class="brand-title">HP-OS N1X</h1>
+        <h1 class="brand-capsule">
+          <span class="pepsi-capsule-bar" aria-hidden="true"></span>
+          <img src="/static/gmt-dial-medallion.png?v=gmt-pepsi-3" alt="" width="30" height="30" class="brand-capsule-dial">
+          <span class="brand-capsule-wordmark">GMT-OS</span>
+          <span class="brand-capsule-rule" aria-hidden="true"></span>
+          <span class="brand-capsule-model">N1X</span>
+        </h1>
         <div class="view-tabs" role="tablist" aria-label="View">
           <button id="tab-updater" type="button" role="tab" aria-selected="true" class="nav-tab hds-light-follow hds-specular-rim is-active" data-view="updater">Updater</button>
           <button id="tab-analytics" type="button" role="tab" aria-selected="false" class="nav-tab hds-light-follow hds-specular-rim" data-view="analytics">Analytics</button>
@@ -29,6 +34,18 @@
     </header>
 
     <section id="view-updater" class="workspace-grid">
+      <div class="horology-banner hds-specular-rim">
+        <div class="pepsi-banner-bar" aria-hidden="true"></div>
+        <div class="horology-banner-main">
+          <img src="/static/gmt-dial-medallion.png?v=gmt-pepsi-3" alt="GMT-OS" width="72" height="72" class="horology-banner-dial">
+          <div class="horology-banner-copy">
+            <div class="horology-banner-title">GMT-OS</div>
+            <div class="horology-banner-sub">SUPERLATIVE OPERATING SYSTEM · OFFICIALLY CERTIFIED · ARM64 N1X</div>
+          </div>
+        </div>
+        <img src="/static/hp-slash-silver.svg?v=gmt-pepsi-3" alt="HP" width="32" height="39" class="horology-banner-hp">
+      </div>
+
       <div class="surface-card hds-specular-rim">
         <h2 class="section-heading">Controls</h2>
 
@@ -105,11 +122,11 @@
           </div>
           <div class="kv-row">
             <span class="kv-key">Installer (.deb) SHA-256</span>
-            <button id="hash-deb" type="button" class="copy-hash hds-tabular" data-full="a1ec0a17cd5220751956b872e19557dd9ac31800230a88387e44da2094db9ad9">a1ec0a17cd52…9ad9</button>
+            <button id="hash-deb" type="button" class="copy-hash hds-tabular" data-full="f03ddc1f509aa5f9c2dfd472fdea242c6bf71ee290ade7e89cf5dcbbbc65d1b3">f03ddc1f509a…d1b3</button>
           </div>
           <div class="kv-row">
             <span class="kv-key">Updater (.zip) SHA-256</span>
-            <button id="hash-zip" type="button" class="copy-hash hds-tabular" data-full="f5f203b1912ab598840f3854264d3e538a06bd5391fca5b54b0e4dae298a96b6">f5f203b1912a…96b6</button>
+            <button id="hash-zip" type="button" class="copy-hash hds-tabular" data-full="7b399ac749f7d937c7c5a5f7dc803e800654ecaa76cda73e7ea5c815a5ef52a3">7b399ac749f7…52a3</button>
           </div>
           <div class="kv-row">
             <span class="kv-key">Modules (.zip) SHA-256</span>
@@ -224,7 +241,7 @@
     </section>
   </main>
 
-  <script src="/static/harmonyos7-light-sense.js"></script>
-  <script src="/static/app.js"></script>
+  <script src="/static/harmonyos7-light-sense.js?v=gmt-pepsi-3"></script>
+  <script src="/static/app.js?v=gmt-pepsi-3"></script>
 </body>
 </html>

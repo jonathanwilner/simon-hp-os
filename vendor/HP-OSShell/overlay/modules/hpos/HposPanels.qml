@@ -58,6 +58,8 @@ Item {
         function controlCenter(): void { GlobalStates.controlPanelOpen = !GlobalStates.controlPanelOpen }
         function printing(): void { IrisState.controlPickerRequest = "printing"; GlobalStates.controlPanelOpen = true }
         function sharing(): void { IrisState.controlPickerRequest = "omdrop"; GlobalStates.controlPanelOpen = true }
+        function updater(): void { IrisState.controlPickerRequest = "updater"; GlobalStates.controlPanelOpen = true }
+        function rollback(): void { IrisState.controlPickerRequest = "rollback"; GlobalStates.controlPanelOpen = true }
         function notifications(): void { GlobalStates.toggleSidebarRight("") }
         function set(key: string, value: string): bool {
             let parsed = value

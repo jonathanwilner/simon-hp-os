@@ -104,7 +104,10 @@ class RunnerIsolationTests(unittest.TestCase):
             self.assertNotIn('"dms"', (owned / "config.kdl").read_text())
             (owned / "config.kdl").write_text("// existing HP-OS preferences\n")
             subprocess.run(["bash", str(ROOT / "packaging/hp-os"), "session"], env=env, check=True)
-            self.assertEqual((owned / "config.kdl").read_text(), "// existing HP-OS preferences\n")
+            expected_kdl = "// existing HP-OS preferences\n"
+            if shutil.which("touch-support", path=env["PATH"]):
+                expected_kdl += '\ninclude "config.d/60-touch.kdl"\n'
+            self.assertEqual((owned / "config.kdl").read_text(), expected_kdl)
 
     def test_private_bus_activation_environment_precedes_shell_start(self):
         with tempfile.TemporaryDirectory() as temporary:

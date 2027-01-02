@@ -3,11 +3,11 @@
 let
   cfg = config.programs.hp-os-n1x-updater;
 
-  pyGtk = pkgs.python3.withPackages (ps: [ ps.pygobject3 ]);
+  pyQt = pkgs.python3.withPackages (ps: [ ps.pyqt6 ]);
 
   rollbackScript = pkgs.writeShellApplication {
     name = "hp-os-n1x-rollback";
-    runtimeInputs = [ pkgs.bash pkgs.coreutils pkgs.nix pyGtk ];
+    runtimeInputs = [ pkgs.bash pkgs.coreutils pkgs.nix pkgs.python3 ];
     text = ''
       set -euo pipefail
       state_home="''${XDG_STATE_HOME:-$HOME/.local/state}"
@@ -62,29 +62,45 @@ let
     pname = "hp-os-n1x-updater-suite";
     version = "2027.01.01";
     src = ./.;
-    nativeBuildInputs = [ pkgs.makeWrapper pkgs.wrapGAppsHook3 ];
-    buildInputs = [ pkgs.gtk3 pkgs.glib pkgs.gobject-introspection ];
+    nativeBuildInputs = [ pkgs.makeWrapper pkgs.qt6.wrapQtAppsHook ];
+    buildInputs = [ pkgs.qt6.qtbase pkgs.qt6.qtdeclarative pkgs.qt6.qtsvg pkgs.qt6.qtwayland ];
     dontBuild = true;
+    dontWrapQtApps = true;
     installPhase = ''
       runHook preInstall
-      install -d -m 0755 "$out/bin" "$out/share/hp-os-n1x"
+      install -d -m 0755 \
+        "$out/bin" \
+        "$out/share/hp-os-n1x" \
+        "$out/share/hp-os-n1x/qml" \
+        "$out/share/hp-os-n1x/qml/assets" \
+        "$out/share/hp-os-n1x/fonts" \
+        "$out/share/fonts/truetype/gmt-os"
+
       install -m 0755 report-telemetry.py "$out/share/hp-os-n1x/report-telemetry.py"
       install -m 0755 pin-desktop-links.py "$out/share/hp-os-n1x/pin-desktop-links.py"
       install -m 0755 deb/hp-os-n1x-agent "$out/share/hp-os-n1x/hp-os-n1x-agent"
       install -m 0755 deb/hp-os-n1x-autoupdate "$out/share/hp-os-n1x/hp-os-n1x-autoupdate"
       install -m 0755 deb/hp-os-n1x-updater "$out/share/hp-os-n1x/hp-os-n1x-updater"
 
-      makeWrapper "${pyGtk}/bin/python3" "$out/bin/hp-os-n1x-agent" \
+      cp -r qml/. "$out/share/hp-os-n1x/qml/"
+      cp -r fonts/. "$out/share/hp-os-n1x/fonts/"
+      cp fonts/*.ttf "$out/share/fonts/truetype/gmt-os/"
+      substituteInPlace "$out/share/hp-os-n1x/qml/QuickshellUpdaterPanel.qml" \
+        --replace-fail '@updaterBin@' "$out/bin/hp-os-n1x-updater"
+
+      makeWrapper "${pkgs.python3}/bin/python3" "$out/bin/hp-os-n1x-agent" \
         --add-flags "$out/share/hp-os-n1x/hp-os-n1x-agent" \
         --prefix PATH : "${lib.makeBinPath [ pkgs.coreutils pkgs.kmod ]}:/usr/bin:/bin"
 
-      makeWrapper "${pyGtk}/bin/python3" "$out/bin/hp-os-n1x-autoupdate" \
+      makeWrapper "${pkgs.python3}/bin/python3" "$out/bin/hp-os-n1x-autoupdate" \
         --add-flags "$out/share/hp-os-n1x/hp-os-n1x-autoupdate" \
         --prefix PATH : "${lib.makeBinPath [ pkgs.bash pkgs.coreutils pkgs.git pkgs.nix pkgs.libnotify ]}:/usr/bin:/bin"
 
-      makeWrapper "${pyGtk}/bin/python3" "$out/bin/hp-os-n1x-updater" \
+      makeQtWrapper "${pyQt}/bin/python3" "$out/bin/hp-os-n1x-updater" \
         --add-flags "$out/share/hp-os-n1x/hp-os-n1x-updater" \
-        --prefix PATH : "${lib.makeBinPath [ rollbackScript pkgs.bash pkgs.coreutils pkgs.git pkgs.nix pkgs.zenity pkgs.systemd ]}:/usr/bin:/bin"
+        --set-default QT_QUICK_CONTROLS_STYLE Basic \
+        --set-default QML_DISABLE_DISK_CACHE 1 \
+        --prefix PATH : "${lib.makeBinPath [ rollbackScript pkgs.bash pkgs.coreutils pkgs.git pkgs.nix pkgs.systemd ]}:/usr/bin:/bin"
 
       ln -s "${rollbackScript}/bin/hp-os-n1x-rollback" "$out/bin/hp-os-n1x-rollback"
       runHook postInstall
@@ -96,7 +112,7 @@ in
     enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Declarative HP-OS N1X desktop updater, rollback helper, localhost status agent, and 6-hour auto-update timer.";
+      description = "Declarative GMT-OS / HP-OS N1X Qt 6 QML updater, Control Panel integration, rollback GUI, localhost status agent, and 6-hour auto-update timer.";
     };
 
     autoUpdateInterval = lib.mkOption {
@@ -109,11 +125,18 @@ in
   config = lib.mkIf cfg.enable {
     home.packages = [ updaterPkg rollbackScript ];
 
+    # Integrate natively into HP-OS Control Center (~/.config/hp-os/updater)
+    # and DankMaterialShell Control Center (~/.config/{DankMaterialShell,dms}/plugins/hpos_updater).
+    xdg.configFile."hp-os/updater".source = "${updaterPkg}/share/hp-os-n1x/qml";
+    xdg.configFile."DankMaterialShell/plugins/hpos_updater".source = "${updaterPkg}/share/hp-os-n1x/qml";
+    xdg.configFile."dms/plugins/hpos_updater".source = "${updaterPkg}/share/hp-os-n1x/qml";
+    xdg.dataFile."fonts/gmt-os".source = "${updaterPkg}/share/hp-os-n1x/fonts";
+
     xdg.desktopEntries.hp-os-n1x-updater = {
-      name = "HP-OS N1X Updater";
-      comment = "Manage HP-OS N1X automatic updates, NVIDIA 620.85.02 driver, and Home Manager generation rollbacks";
+      name = "GMT-OS N1X Updater";
+      comment = "Manage GMT-OS / HP-OS N1X automatic updates, NVIDIA 620.85.02 driver, and Home Manager generation rollbacks";
       exec = "${updaterPkg}/bin/hp-os-n1x-updater %u";
-      icon = "system-software-update";
+      icon = "${updaterPkg}/share/hp-os-n1x/qml/assets/gmt-dial-icon.png";
       terminal = false;
       categories = [ "System" "Settings" "PackageManager" ];
       mimeType = [ "x-scheme-handler/hpos-updater" ];
@@ -121,7 +144,7 @@ in
     };
 
     xdg.desktopEntries.hp-os-n1x-rollback = {
-      name = "HP-OS Rollback";
+      name = "GMT-OS Rollback";
       comment = "Restore a previous Home Manager desktop generation";
       exec = "${updaterPkg}/bin/hp-os-n1x-updater --rollback-gui";
       icon = "edit-undo";
@@ -131,10 +154,10 @@ in
     };
 
     xdg.desktopEntries.hp-os-updates-portal = {
-      name = "HP-OS Updates Portal";
+      name = "GMT-OS Updates Portal";
       comment = "Open gmtupdates.hpconsumertests.com updater and analytics portal";
       exec = "xdg-open https://gmtupdates.hpconsumertests.com/";
-      icon = "web-browser";
+      icon = "${updaterPkg}/share/hp-os-n1x/qml/assets/gmt-dial-icon.png";
       terminal = false;
       categories = [ "System" "Settings" ];
       startupNotify = true;
@@ -142,9 +165,61 @@ in
 
     home.activation.hpOsPinUpdaterDesktop = lib.hm.dag.entryAfter [ "writeBoundary" "linkGeneration" ] ''
       if [ -z "''${DRY_RUN_CMD:-}" ]; then
-        "${pyGtk}/bin/python3" "${updaterPkg}/share/hp-os-n1x/pin-desktop-links.py" \
+        "${pkgs.python3}/bin/python3" "${updaterPkg}/share/hp-os-n1x/pin-desktop-links.py" \
           --home ${lib.escapeShellArg config.home.homeDirectory} \
           --updater-exec "${updaterPkg}/bin/hp-os-n1x-updater" || true
+      fi
+    '';
+
+    home.activation.hposUpdaterDmsControl = lib.hm.dag.entryAfter [
+      "writeBoundary"
+      "linkGeneration"
+      "dmsSettingsInit"
+      "goranDmsSettingsInit"
+      "goranDmsVpnWidgets"
+      "hpOsFleetAppearanceDefaults"
+    ] ''
+      if [ -z "''${DRY_RUN_CMD:-}" ]; then
+        for directory in "${config.xdg.configHome}/DankMaterialShell" "${config.xdg.configHome}/dms"; do
+          plugins="$directory/plugin_settings.json"
+          settings="$directory/settings.json"
+          if [ -e "$plugins" ] || [ -e "$settings" ]; then
+            ${pkgs.coreutils}/bin/mkdir -p "$directory"
+            if [ ! -e "$plugins" ]; then
+              printf '{}\n' > "$plugins"
+            fi
+            ${pkgs.jq}/bin/jq '.hpos_updater = ((.hpos_updater // {}) + {enabled: true})' "$plugins" > "$plugins.updater-tmp"
+            ${pkgs.coreutils}/bin/mv "$plugins.updater-tmp" "$plugins"
+          fi
+          if [ -e "$settings" ]; then
+            ${pkgs.jq}/bin/jq '
+              if (.controlCenterWidgets | type) == "array" then
+                if any(.controlCenterWidgets[]?; .id == "plugin_hpos_updater") then
+                  .controlCenterWidgets |= map(
+                    if .id == "plugin_hpos_updater" then
+                      .enabled = true | if has("w") or has("width") then . else . + {w: 8, h: 1} end
+                    else . end
+                  )
+                else
+                  .controlCenterWidgets += [{id: "plugin_hpos_updater", enabled: true, w: 8, h: 1}]
+                end
+              else
+                .controlCenterWidgets = [
+                  {id: "volumeSlider", enabled: true, w: 8, h: 1},
+                  {id: "brightnessSlider", enabled: true, w: 8, h: 1},
+                  {id: "wifi", enabled: true, w: 4, h: 1},
+                  {id: "bluetooth", enabled: true, w: 4, h: 1},
+                  {id: "audioOutput", enabled: true, w: 4, h: 1},
+                  {id: "audioInput", enabled: true, w: 4, h: 1},
+                  {id: "nightMode", enabled: true, w: 4, h: 1},
+                  {id: "darkMode", enabled: true, w: 4, h: 1},
+                  {id: "plugin_hpos_updater", enabled: true, w: 8, h: 1}
+                ]
+              end
+            ' "$settings" > "$settings.updater-tmp"
+            ${pkgs.coreutils}/bin/mv "$settings.updater-tmp" "$settings"
+          fi
+        done
       fi
     '';
 
@@ -154,7 +229,7 @@ in
 
     systemd.user.services.hp-os-n1x-agent = {
       Unit = {
-        Description = "HP-OS N1X Read-Only Localhost Hardware Status Agent";
+        Description = "GMT-OS / HP-OS N1X Read-Only Localhost Hardware Status Agent";
         After = [ "default.target" ];
       };
       Service = {
@@ -169,7 +244,7 @@ in
 
     systemd.user.services.hp-os-n1x-autoupdate = {
       Unit = {
-        Description = "HP-OS N1X Automatic Background Update Check";
+        Description = "GMT-OS / HP-OS N1X Automatic Background Update Check";
         After = [ "network-online.target" ];
       };
       Service = {
@@ -181,7 +256,7 @@ in
     };
 
     systemd.user.timers.hp-os-n1x-autoupdate = {
-      Unit.Description = "Periodic HP-OS N1X Desktop Auto-Update Timer";
+      Unit.Description = "Periodic GMT-OS / HP-OS N1X Desktop Auto-Update Timer";
       Timer = {
         OnBootSec = "10min";
         OnUnitActiveSec = cfg.autoUpdateInterval;
