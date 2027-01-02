@@ -2,9 +2,10 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.programs.hp-os-fleet.session;
+  amdGfxZink = pkgs.callPackage ../pkgs/amd-gfx-zink.nix { };
   session = pkgs.writeShellApplication {
     name = "hp-os-fleet-session-start";
-    runtimeInputs = [ pkgs.coreutils pkgs.util-linux pkgs.python3 pkgs.wl-clipboard pkgs.cliphist pkgs.wl-clip-persist pkgs.fcitx5 pkgs.dbus pkgs.systemd ];
+    runtimeInputs = [ pkgs.coreutils pkgs.util-linux pkgs.python3 pkgs.wl-clipboard pkgs.cliphist pkgs.wl-clip-persist pkgs.fcitx5 pkgs.dbus pkgs.systemd amdGfxZink ];
     text = "export HP_OS_FLEET_POLKIT_AGENT=${pkgs.polkit_gnome}/libexec/polkit-gnome-authentication-agent-1\nexport HP_OS_FLEET_INPUT_METHOD=${if cfg.inputMethod.enable then "1" else "0"}\n" + builtins.readFile ./session-start.sh;
   };
 in {
@@ -19,6 +20,10 @@ in {
     };
   };
   config = lib.mkIf (config.programs.hp-os-fleet.enable && cfg.enable) {
-    home.packages = lib.optionals cfg.inputMethod.enable [ pkgs.fcitx5-rime ] ++ [ cfg.package pkgs.cliphist pkgs.wl-clip-persist pkgs.wf-recorder pkgs.wl-mirror pkgs.waypipe pkgs.noto-fonts-cjk-sans pkgs.noto-fonts-color-emoji pkgs.nerd-fonts.jetbrains-mono ];
+    home.packages = lib.optionals cfg.inputMethod.enable [ pkgs.fcitx5-rime ] ++ [ cfg.package amdGfxZink pkgs.cliphist pkgs.wl-clip-persist pkgs.wf-recorder pkgs.wl-mirror pkgs.waypipe pkgs.noto-fonts-cjk-sans pkgs.noto-fonts-color-emoji pkgs.nerd-fonts.jetbrains-mono ];
+    xdg.configFile."environment.d/60-hp-os-amd-gfx.conf".text = ''
+      # Actual dynamic GC >= 11.7 (gfx1170) Zink export is performed by
+      # hp-os-amd-gfx-env systemd user-environment-generator & session-start.
+    '';
   };
 }

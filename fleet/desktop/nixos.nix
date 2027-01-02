@@ -1,11 +1,26 @@
 # Opt-in system integration. Hardware, identities, networking and login sessions
 # stay in each consumer's host configuration.
 { config, lib, pkgs, ... }:
-let cfg = config.programs.hp-os-fleet.desktop;
+let
+  cfg = config.programs.hp-os-fleet.desktop;
+  amdGfxZink = pkgs.callPackage ../pkgs/amd-gfx-zink.nix { };
 in {
   options.programs.hp-os-fleet.desktop.enable = lib.mkEnableOption "shared HP-OS NixOS desktop integration";
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ pkgs.ripgrep pkgs.fd pkgs.tmux pkgs.python3 (pkgs.callPackage ../../pkgs/nom-dashboard.nix {}) ];
+    environment.systemPackages = [
+      pkgs.ripgrep
+      pkgs.fd
+      pkgs.tmux
+      pkgs.python3
+      (pkgs.callPackage ../../pkgs/nom-dashboard.nix {})
+      amdGfxZink
+    ];
+    systemd.packages = [ amdGfxZink ];
+    environment.extraInit = ''
+      if [ -r "${amdGfxZink}/etc/profile.d/hp-os-amd-gfx-zink.sh" ]; then
+        . "${amdGfxZink}/etc/profile.d/hp-os-amd-gfx-zink.sh"
+      fi
+    '';
     services.eternal-terminal.enable = lib.mkDefault true;
     networking.firewall.allowedTCPPorts = [ 2022 ];
     services.printing.enable = lib.mkDefault true;

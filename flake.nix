@@ -121,6 +121,12 @@
       packages.x86_64-linux.ghostty = (self.overlays.ghostty null nixpkgs.legacyPackages.x86_64-linux).ghostty;
       packages.aarch64-linux.ghostty = (self.overlays.ghostty null nixpkgs.legacyPackages.aarch64-linux).ghostty;
       overlays.codex = codex-fleet.overlays.default;
+      overlays.bluebubbles = final: prev: {
+        bluebubbles = final.callPackage ./fleet/pkgs/bluebubbles-fixed.nix {
+          baseBluebubbles = prev.bluebubbles;
+        };
+        hp-os-amd-gfx-zink = final.callPackage ./fleet/pkgs/amd-gfx-zink.nix { };
+      };
       overlays.chromeChannels = import ./fleet/chrome-channels/overlay.nix;
       overlays.chromeChannelsSilentDebugger = import ./fleet/chrome-channels/overlay-with-args.nix {
         extraCommandLineArgs = "--silent-debugger-extension-api";

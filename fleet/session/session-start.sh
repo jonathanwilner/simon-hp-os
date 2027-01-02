@@ -27,11 +27,18 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 0' INT TERM HUP
 
+if command -v hp-os-amd-gfx-env >/dev/null 2>&1; then
+  while IFS='=' read -r k v; do
+    [[ -n "$k" && -n "$v" ]] || continue
+    export "$k=$v"
+  done < <(hp-os-amd-gfx-env)
+fi
+
 # Do not export HP-OS's private bus to the global user manager: that would
 # redirect services belonging to another desktop/login session.
 if [[ "${HP_OS_OWNED_SESSION:-}" != 1 ]]; then
   activation_vars=(WAYLAND_DISPLAY NIRI_SOCKET XDG_CURRENT_DESKTOP XDG_SESSION_TYPE DBUS_SESSION_BUS_ADDRESS PATH)
-  for name in XDG_DATA_DIRS XDG_CONFIG_DIRS BROWSER; do
+  for name in XDG_DATA_DIRS XDG_CONFIG_DIRS BROWSER MESA_LOADER_DRIVER_OVERRIDE; do
     [[ -z "${!name:-}" ]] || activation_vars+=("$name")
   done
   systemctl --user import-environment "${activation_vars[@]}" || true

@@ -1,1 +1,13 @@
-{"id":"hpos_updater","name":"GMT-OS Updates","description":"Manage GMT-OS N1X desktop updates, NVIDIA 620.85.02 driver, and Home Manager generation rollbacks","version":"2027.01.01","author":"Jonathan Wilner","license":"MIT","icon":"system_update_alt","type":"widget","component":"./UpdaterWidget.qml","permissions":["process"]}
+{
+  "id": "hpos_updater",
+  "name": "GMT-OS Updates",
+  "description": "Manage GMT-OS N1X desktop updates, NVIDIA 620.85.02 driver, and Home Manager generation rollbacks",
+  "version": "2027.01.02",
+  "author": "Jonathan Wilner",
+  "license": "MIT",
+  "icon": "system_update_alt",
+  "type": "widget",
+  "component": "./UpdaterWidget.qml",
+  "settings": "./UpdaterSettings.qml",
+  "permissions": ["process", "settings_read", "settings_write"]
+}

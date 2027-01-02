@@ -5,13 +5,16 @@ let
   cosmicFiles = pkgs.callPackage ./cosmic/files-package.nix { };
   moonlight = pkgs.callPackage ./pkgs/moonlight-qt-foundation { };
   openfreebudsCompatible = import ./pkgs/openfreebuds { inherit pkgs; };
+  bluebubblesFixed = pkgs.callPackage ./pkgs/bluebubbles-fixed.nix {
+    baseBluebubbles = bluebubbles;
+  };
 in with pkgs; [
   # Prefer the shared release over legacy host lists that still include
   # Nixpkgs Ghostty. This also selects its matching desktop and D-Bus files.
   (lib.hiPrio ghostty) alacritty foot cosmic-term cosmicFiles fuzzel swaylock
   # Managed Emacs modules supply their own commands and desktop entries.
   # Keep the standalone editor as the lower-priority fleet fallback.
-  (lib.lowPrio emacs-pgtk) (lib.lowPrio bluebubbles) kdePackages.kdeconnect-kde librepods openfreebudsCompatible
+  (lib.lowPrio emacs-pgtk) (lib.lowPrio bluebubblesFixed) kdePackages.kdeconnect-kde librepods openfreebudsCompatible
   networkmanagerapplet networkmanager_dmenu blueman
   pavucontrol easyeffects playerctl
   # The dock image-viewer entry uses Exec=gwenview; install its executable too.
