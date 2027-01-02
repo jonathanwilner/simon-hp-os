@@ -83,6 +83,34 @@ class BlueBubblesDesktopTests(unittest.TestCase):
             result2 = MOD.reconcile_all(home, home / ".config", home / ".local/share")
             self.assertFalse(any(result2.values()))
 
+    def test_enables_close_and_minimize_to_tray_on_dms_hosts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            dms_cfg = home / ".config/DankMaterialShell/settings.json"
+            dms_cfg.parent.mkdir(parents=True)
+            dms_cfg.write_text("{}", encoding="utf-8")
+            prefs = home / ".local/share/app.bluebubbles.BlueBubbles/shared_preferences.json"
+            prefs.parent.mkdir(parents=True)
+            prefs.write_text(
+                json.dumps(
+                    {
+                        "closeToTray": False,
+                        "minimizeToTray": False,
+                        "flutter.closeToTray": False,
+                        "flutter.minimizeToTray": False,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            result = MOD.reconcile_all(home, home / ".config", home / ".local/share")
+            self.assertTrue(result["native_prefs"])
+            updated = json.loads(prefs.read_text(encoding="utf-8"))
+            self.assertTrue(updated["closeToTray"])
+            self.assertTrue(updated["minimizeToTray"])
+            self.assertTrue(updated["flutter.closeToTray"])
+            self.assertTrue(updated["flutter.minimizeToTray"])
+            self.assertEqual(updated["titleBarStyle"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

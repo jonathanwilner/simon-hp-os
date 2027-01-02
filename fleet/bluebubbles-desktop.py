@@ -1,4 +1,5 @@
 """Reconcile BlueBubbles dock pinning, tray settings, and notifications across the fleet."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -6,16 +7,30 @@ import sys
 import tempfile
 
 
-REQUIRED_PREFS = {
+BASE_REQUIRED_PREFS = {
     "desktopNotifications": True,
     "notifyOnChatList": True,
     "hideTextPreviews": False,
     "hideMessageContent": False,
     "redactedMode": False,
-    "flutter.closeToTray": False,
-    "flutter.minimizeToTray": False,
     "flutter.desktopNotifications": True,
     "flutter.notifyOnChatList": True,
+}
+
+HPOS_DOCK_TRAY_PREFS = {
+    "closeToTray": False,
+    "minimizeToTray": False,
+    "flutter.closeToTray": False,
+    "flutter.minimizeToTray": False,
+}
+
+DMS_TOPBAR_TRAY_PREFS = {
+    "closeToTray": True,
+    "minimizeToTray": True,
+    "flutter.closeToTray": True,
+    "flutter.minimizeToTray": True,
+    "titleBarStyle": 1,
+    "flutter.titleBarStyle": 1,
 }
 
 
@@ -31,6 +46,15 @@ def _atomic_write_json(path: Path, data: dict) -> None:
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def detect_tray_mode(config_home: Path, requested_mode: str = "auto") -> str:
+    if requested_mode in ("dms-tray", "hpos-dock"):
+        return requested_mode
+    for rel in ("DankMaterialShell/settings.json", "dms/settings.json"):
+        if (config_home / rel).exists():
+            return "dms-tray"
+    return "hpos-dock"
 
 
 def reconcile_hpos_config(config_path: Path) -> bool:
@@ -73,8 +97,8 @@ def reconcile_hpos_config(config_path: Path) -> bool:
     return changed
 
 
-def reconcile_bluebubbles_prefs(prefs_path: Path) -> bool:
-    """Disable close/minimize-to-tray and enable desktop notifications in BlueBubbles."""
+def reconcile_bluebubbles_prefs(prefs_path: Path, tray_mode: str = "hpos-dock") -> bool:
+    """Configure close/minimize-to-tray for the active shell and enable desktop notifications."""
     if not prefs_path.is_file():
         return False
     resolved = prefs_path.resolve()
@@ -82,9 +106,15 @@ def reconcile_bluebubbles_prefs(prefs_path: Path) -> bool:
     if not isinstance(data, dict):
         return False
 
+    target_prefs = dict(BASE_REQUIRED_PREFS)
+    if tray_mode == "dms-tray":
+        target_prefs.update(DMS_TOPBAR_TRAY_PREFS)
+    else:
+        target_prefs.update(HPOS_DOCK_TRAY_PREFS)
+
     changed = False
-    for key, value in REQUIRED_PREFS.items():
-        if data.get(key) is not value:
+    for key, value in target_prefs.items():
+        if data.get(key) != value or type(data.get(key)) is not type(value):
             data[key] = value
             changed = True
 
@@ -97,27 +127,37 @@ def reconcile_all(
     home_dir: Path | None = None,
     xdg_config_home: Path | None = None,
     xdg_data_home: Path | None = None,
+    tray_mode: str = "auto",
 ) -> dict[str, bool]:
     home = home_dir or Path.home()
     config_home = xdg_config_home or Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config"))
     data_home = xdg_data_home or Path(os.environ.get("XDG_DATA_HOME") or (home / ".local/share"))
+    effective_mode = detect_tray_mode(config_home, tray_mode)
 
     return {
         "hpos_config": reconcile_hpos_config(config_home / "hp-os/config.json"),
         "native_prefs": reconcile_bluebubbles_prefs(
-            data_home / "app.bluebubbles.BlueBubbles/shared_preferences.json"
+            data_home / "app.bluebubbles.BlueBubbles/shared_preferences.json",
+            tray_mode=effective_mode,
         ),
         "flatpak_prefs": reconcile_bluebubbles_prefs(
-            home / ".var/app/app.bluebubbles.BlueBubbles/data/app.bluebubbles.BlueBubbles/shared_preferences.json"
+            home / ".var/app/app.bluebubbles.BlueBubbles/data/app.bluebubbles.BlueBubbles/shared_preferences.json",
+            tray_mode=effective_mode,
         ),
     }
 
 
 def main(argv: list[str]) -> int:
-    home = Path(argv[1]) if len(argv) > 1 else None
-    config_home = Path(argv[2]) if len(argv) > 2 else None
-    data_home = Path(argv[3]) if len(argv) > 3 else None
-    reconcile_all(home, config_home, data_home)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("home", nargs="?", default=None)
+    ap.add_argument("config_home", nargs="?", default=None)
+    ap.add_argument("data_home", nargs="?", default=None)
+    ap.add_argument("--tray-mode", choices=["auto", "dms-tray", "hpos-dock"], default="auto")
+    args = ap.parse_args(argv[1:])
+    home = Path(args.home) if args.home else None
+    config_home = Path(args.config_home) if args.config_home else None
+    data_home = Path(args.data_home) if args.data_home else None
+    reconcile_all(home, config_home, data_home, tray_mode=args.tray_mode)
     return 0
 
 

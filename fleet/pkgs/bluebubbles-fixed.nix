@@ -25,6 +25,7 @@ else
         "${sqlite.out}" \
         "${amdGfxZink}/bin/hp-os-amd-gfx-env"
 
+      shopt -s nullglob nocaseglob
       for desktop in "$out/share/applications/"*bluebubbles*.desktop; do
         [[ -e "$desktop" || -L "$desktop" ]] || continue
         cp --remove-destination "$(readlink -f "$desktop")" "$desktop"
@@ -32,6 +33,7 @@ else
         substituteInPlace "$desktop" \
           --replace-quiet "${baseBluebubbles}/bin/bluebubbles" "$out/bin/bluebubbles"
       done
+      shopt -u nullglob nocaseglob
     '';
 
     passthru = (baseBluebubbles.passthru or { }) // {
